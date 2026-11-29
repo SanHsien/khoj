@@ -86,3 +86,7 @@ GNU Affero General Public License v3.0。若你修改本專案並以網路服務
 ## 貢獻
 
 產品行為的修正，優先考慮回報 [`khoj-ai/khoj`](https://github.com/khoj-ai/khoj)。本 fork 的文件與 Windows 骨架見 [`CONTRIBUTING.md`](CONTRIBUTING.md)。安全問題走 GitHub Advisory，不要開公開 Issue。
+
+---
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/SanHsien)
