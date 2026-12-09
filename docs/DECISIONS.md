@@ -689,3 +689,14 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 - 不回貢上游（FORK.md：回貢需維護者當次對話同意）。
 
 **測試**：`tools/tests/test_anthropic_request_shape.py`（AST 載入產品函式、假 client 記錄請求：現行模型不帶 temperature／budget／prefill、4.6 不 prefill、舊模型保留 budget 與 `temperature=1.0` 與 prefill、預設模型不在退役清單）。沒有真實 API key，**未實呼叫 API**。**重新審查條件**：上游自己改 Anthropic 請求面、或 Anthropic 再改 sampling／thinking 規則。
+
+## 2026-12-09：Dependabot 告警處理（上游 manifest 的升版）
+
+上游已修的依賴告警，在 fork 自己的鎖檔直接升（`src/interface/*` 與 `documentation/` 都是上游擁有的 manifest；之後同步上游這幾個鎖檔會衝突，以本條為準重做一次升版）。
+
+- **`src/interface/desktop`**：`resolutions` 加 `cross-spawn ^7.1.2`，鎖檔 7.0.6 → 7.1.2（#436–#438，1 嚴重 2 高）。同輪 `yarn install` 順帶把 `follow-redirects` 1.16.2 → 1.16.3（resolutions 本來就是 `^1.16.2`，鎖檔落後）。
+- **`documentation`**：`resolutions` 加 `websocket-driver 0.8.3`（#425–#435 中的 8 筆，2 嚴重 6 高），websocket-extensions 連帶升到 0.3.0。yarn v1 的 resolutions 管不到 sockjs 底下的 `^0.7.4` 範圍（每次 install 都再長出 0.7.5 的條目），所以鎖檔裡把該範圍手動併進 0.8.3 的條目；`yarn install --frozen-lockfile` 通過。cross-spawn 那三筆（#425、#432、#433）已有 Dependabot PR #137，不重做。
+- **`src/interface/obsidian`**：`minimatch` 11.0.4 → 11.0.12（#388、#440）；`yarn upgrade` 順手加進 `dependencies` 的那一行已還原。
+- **`src/interface/web`**：`next` 15.5.28 → 15.5.29（精確版本，bun；#384–#386）。
+- **驗證**：documentation `yarn build`、obsidian `yarn build`（tsc＋esbuild）、web `bun run build`（next build）全部通過；desktop 沒有測試或建置腳本，只確認 `yarn install --frozen-lockfile` 通過。
+- **#439 glob（中）以 tolerable_risk 駁回**：glob 7.2.3 只經 `@todesktop/runtime → del → rimraf` 進來，用途是刪暫存目錄；弱點要求呼叫端傳「絕對路徑 `ignore`」且 root 路徑含大括號，rimraf 沒傳 `ignore`，我們也沒有直接呼叫 glob。修補版本是 14.0.6，rimraf 3 不接受，沒有可升的路。
