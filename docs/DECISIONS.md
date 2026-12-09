@@ -700,3 +700,8 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 - **`src/interface/web`**：`next` 15.5.28 → 15.5.29（精確版本，bun；#384–#386）。
 - **驗證**：documentation `yarn build`、obsidian `yarn build`（tsc＋esbuild）、web `bun run build`（next build）全部通過；desktop 沒有測試或建置腳本，只確認 `yarn install --frozen-lockfile` 通過。
 - **#439 glob（中）以 tolerable_risk 駁回**：glob 7.2.3 只經 `@todesktop/runtime → del → rimraf` 進來，用途是刪暫存目錄；弱點要求呼叫端傳「絕對路徑 `ignore`」且 root 路徑含大括號，rimraf 沒傳 `ignore`，我們也沒有直接呼叫 glob。修補版本是 14.0.6，rimraf 3 不接受，沒有可升的路。
+
+## 2026-12-09：CodeQL 告警 #33、#34 駁回
+
+- **#34（`tools/tests/test_google_genai_contract.py:359`，`used in tests`）**：契約測試裡對假 adapter 捕捉到的請求 URL 做斷言，不是 URL 清理；同一行還用 `endswith` 檢查路徑。
+- **#33（`tools/tests/test_no_control_characters.py:15`，`false positive`）**：`[\x00-\x08\x0b\x0c\x0e-\x1f]` 就是要抓 C0 控制字元（排除 tab、LF、CR）的 repo 衛生測試，「可疑範圍」是刻意的集合。
