@@ -1358,7 +1358,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.110.0" },
     { name = "freezegun", marker = "extra == 'dev'", specifier = ">=1.2.0" },
     { name = "gitpython", marker = "extra == 'dev'", specifier = ">=3.1.43,<3.3.0" },
-    { name = "google-auth", specifier = ">=2.23.3,<2.63.0" },
+    { name = "google-auth", specifier = ">=2.23.3,<2.64.0" },
     { name = "google-genai", specifier = "==3.9.0" },
     { name = "gunicorn", marker = "extra == 'dev'", specifier = "==22.0.0" },
     { name = "gunicorn", marker = "extra == 'prod'", specifier = "==22.0.0" },
