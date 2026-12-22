@@ -132,7 +132,7 @@ def send(mod, model, **kwargs):
     return mod["recorder"].sent
 
 
-@pytest.mark.parametrize("model", ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-7"])
+@pytest.mark.parametrize("model", ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-7"])
 def test_current_models_get_no_temperature_budget_or_prefill(mod, model):
     sent = send(mod, model, response_type="json_object", deepthought=True)
     assert "temperature" not in sent
