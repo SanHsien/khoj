@@ -705,3 +705,11 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 
 - **#34（`tools/tests/test_google_genai_contract.py:359`，`used in tests`）**：契約測試裡對假 adapter 捕捉到的請求 URL 做斷言，不是 URL 清理；同一行還用 `endswith` 檢查路徑。
 - **#33（`tools/tests/test_no_control_characters.py:15`，`false positive`）**：`[\x00-\x08\x0b\x0c\x0e-\x1f]` 就是要抓 C0 控制字元（排除 tab、LF、CR）的 repo 衛生測試，「可疑範圍」是刻意的集合。
+
+## 2026-12-25：文件站的 parse5、websocket-driver 告警
+
+`documentation/package.json` 的 `resolutions` 加入 `parse5` ^8.1.1 與 `websocket-driver` 0.8.3（原本另一條相依仍鎖在 0.7.5）。`yarn build` 通過。
+
+`cheerio` 那條相依的 `domutils`（GHSA-67qx-9g9r-35qr、GHSA-42h4-gpjh-8xhf 等）延後：`cheerio-select` 2.1.0 與 `css-select` 4／5 不相容 4.1.x，強制換版後查詢會拋出 `adapter.isTag is not a function`（在 AIHOT 實測）。只在建置文件時處理 repo 自己的內容，外部輸入碰不到。`cheerio` 或 `cheerio-select` 支援 4.1 以上時再升。
+
+`orjson` 的兩項告警沒有修正版（目前最新 3.13.0 仍受影響），維持延後。
