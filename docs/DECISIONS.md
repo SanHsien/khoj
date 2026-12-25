@@ -713,3 +713,9 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 `cheerio` 那條相依的 `domutils`（GHSA-67qx-9g9r-35qr、GHSA-42h4-gpjh-8xhf 等）延後：`cheerio-select` 2.1.0 與 `css-select` 4／5 不相容 4.1.x，強制換版後查詢會拋出 `adapter.isTag is not a function`（在 AIHOT 實測）。只在建置文件時處理 repo 自己的內容，外部輸入碰不到。`cheerio` 或 `cheerio-select` 支援 4.1 以上時再升。
 
 `orjson` 的兩項告警沒有修正版（目前最新 3.13.0 仍受影響），維持延後。
+
+## 2026-12-25：`semver`、`postcss-selector-parser` 告警修補，其餘延後
+
+- 桌面版 `semver` 7.7.4 → 7.8.6（GHSA-rfgr-cjwv-66j6）；文件站 `postcss-selector-parser` 升到 7.1.8 以上（GHSA-67xj-gfww-g738），`yarn build` 通過。
+- 文件站的 `css-what`、`domutils`：由 `css-select` 4／5 帶入，修正版跨主版本，等 Docusaurus 的相依更新。
+- `pillow`（GHSA-rr9w-vmjp-9cg9）：沒有修正版，只影響 `ImageMath`，本 repo 沒有使用。`orjson` 維持延後，理由見前文。
