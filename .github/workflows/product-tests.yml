@@ -52,10 +52,10 @@ jobs:
       - name: Install Khoj from the lock file
         run: |
           python -m pip install uv
-          python -m uv sync --frozen --extra dev --group cpu
-          # Only tests/evals needs these, and a normal install has none of them. With them installed,
+          # Only tests/evals needs these three, and a normal install has none of them. With them installed,
           # sentence-transformers loads pyarrow at start-up, which crashes on this runner (access violation).
-          python -m uv pip uninstall datasets pandas pyarrow
+          python -m uv sync --frozen --extra dev --group cpu --no-install-package datasets --no-install-package pandas --no-install-package pyarrow
+          .venv/Scripts/python -c "import importlib.util as u, sys; sys.exit([m for m in ('datasets', 'pandas', 'pyarrow') if u.find_spec(m)] or 0)"
 
       # Output capture hides the stack of a native crash while the suite loads, so load it once without capture.
       - name: Check that the suite loads
