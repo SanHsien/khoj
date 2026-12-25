@@ -54,6 +54,13 @@ jobs:
           python -m pip install uv
           python -m uv sync --frozen --extra dev --group cpu
 
+      # Output capture hides the stack of a native crash while the suite loads, so load it once without capture.
+      - name: Check that the suite loads
+        shell: bash
+        run: |
+          export PGSERVER_DATA_DIR="$RUNNER_TEMP/pg"
+          .venv/Scripts/python -m pytest tests/test_auth.py --collect-only -q -s
+
       - name: Run tests
         shell: bash
         run: |
