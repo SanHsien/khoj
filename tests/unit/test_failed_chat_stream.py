@@ -17,7 +17,7 @@ from khoj.utils.rawconfig import ChatRequestBody
 
 @pytest.fixture
 def chat_dependencies(monkeypatch):
-    agent = SimpleNamespace(slug="test-agent")
+    agent = SimpleNamespace(slug="test-agent", privacy_level="public", creator_id=None)
     conversation = SimpleNamespace(
         id="conversation", agent=agent, messages=[], pop_message=AsyncMock(return_value=None)
     )

@@ -73,7 +73,7 @@ pwsh -NoProfile -File tools\dev_check.ps1
 |---|---|---|
 | R-09 | P3 | **不 pin** 上游 workflow 的浮動 Action tag。那些 job 已閘在 `khoj-ai/khoj`，本 fork 不會跑。本線 `ci.yml`／CodeQL／upstream-check／freshness 已 SHA pin |
 | R-11 | P3 | 產品 Python `<3.13`；維護 gate 用 3.14。這是執行環境事實，不是 bug |
-| R-12 | P3 | Compose 仍寫範例管理員密碼與 `KHOJ_DJANGO_SECRET_KEY=secret`、Postgres `postgres/postgres`（DB 未發佈埠）。本機 loopback 可接受；對網開放前必須改。from-source fallback 仍是 `!secret`。2026-12-26 更新：密鑰改為自動產生（隨 2.0 同步），只剩範例密碼 |
+| R-12 | P3 | Compose 仍寫範例管理員密碼與 `KHOJ_DJANGO_SECRET_KEY=secret`、Postgres `postgres/postgres`（DB 未發佈埠）。本機 loopback 可接受；對網開放前必須改。from-source fallback 仍是 `!secret`。2026-12-26 更新：密鑰改為自動產生（隨 2.0 同步），範例值 `secret`／`!secret` 會被忽略，只剩範例密碼 |
 
 ## 已檢查、不列為 finding
 

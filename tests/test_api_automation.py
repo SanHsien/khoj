@@ -184,7 +184,18 @@ class RecordingChatHandler(BaseHTTPRequestHandler):
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("bind", ["tcp", "unix_socket"])
+@pytest.mark.parametrize(
+    "bind",
+    [
+        "tcp",
+        pytest.param(
+            "unix_socket",
+            marks=pytest.mark.skipif(
+                not hasattr(socketserver, "UnixStreamServer"), reason="Python has no Unix socket server on Windows"
+            ),
+        ),
+    ],
+)
 def test_scheduled_chat_calls_configured_server_address(bind, default_user, monkeypatch):
     """Scheduled automation chat should call the server address from its config."""
     # Arrange: start a chat API server bound like the khoj server config

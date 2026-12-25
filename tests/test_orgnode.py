@@ -1,4 +1,5 @@
 import datetime
+from pathlib import Path
 
 from khoj.processor.content.org_mode import orgnode
 
@@ -422,6 +423,23 @@ last body
     assert entries[1].tags == ["first"]
     assert entries[2].level == 3
     assert entries[2].tags == ["secret", "work"]
+
+
+def test_parse_relative_file_when_home_is_on_another_drive(monkeypatch):
+    "Windows has no relative path between drives. Entries should still be parsed, with an absolute link"
+
+    # Arrange
+    def relpath_across_drives(path, start):
+        raise ValueError("path is on mount 'D:', start on mount 'C:'")
+
+    monkeypatch.setattr(orgnode, "relpath", relpath_across_drives)
+
+    # Act
+    entries = orgnode.makelist("* Heading\nBody", "notes.org")
+
+    # Assert
+    assert len(entries) == 1
+    assert entries[0].properties["LINE"].startswith(f"file://{Path('notes.org').absolute()}#line=")
 
 
 # Helper Functions

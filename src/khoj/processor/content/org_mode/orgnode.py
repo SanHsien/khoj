@@ -46,7 +46,11 @@ def normalize_filename(filename):
     "Normalize and escape filename for rendering"
     if not Path(filename).is_absolute():
         # Normalize relative filename to be relative to current directory
-        normalized_filename = f"~/{relpath(filename, start=Path.home())}"
+        try:
+            normalized_filename = f"~/{relpath(filename, start=Path.home())}"
+        except ValueError:
+            # On Windows there is no relative path between drives, e.g. Khoj runs on D: and home is on C:
+            normalized_filename = f"{Path(filename).absolute()}"
     else:
         normalized_filename = filename
     escaped_filename = f"{normalized_filename}".replace("[", r"\[").replace("]", r"\]")

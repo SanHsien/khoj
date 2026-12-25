@@ -109,7 +109,8 @@ def test_secret_key_created_atomically_by_concurrent_workers(monkeypatch, tmp_pa
 
     # Assert
     assert set(secret_keys) == {key_path.read_text()}
-    assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no owner-only mode bits. The home directory ACL protects the key there
+        assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
     assert os.listdir(tmp_path) == ["secret_key"]
 
 

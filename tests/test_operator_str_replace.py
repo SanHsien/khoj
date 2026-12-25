@@ -1,5 +1,6 @@
 import asyncio
 import subprocess
+import sys
 
 import pytest
 
@@ -11,6 +12,9 @@ from khoj.processor.operator.operator_actions import (
 )
 from khoj.processor.operator.operator_environment_base import EnvState
 from khoj.processor.operator.operator_environment_computer import ComputerEnvironment
+
+# The operator edits files with bash, sed and python3. On Windows, Khoj runs it in the Linux computer container.
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Local operator shell commands need a Unix system")
 
 
 class _Env(ComputerEnvironment):

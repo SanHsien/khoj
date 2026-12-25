@@ -764,3 +764,15 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 | #468 | `pillow` 13.0.0，`uv.lock` | 沒有修補版。問題在 `ImageMath`，產品程式沒有使用 | `pillow` 釋出 13.0.0 以後的版本 |
 | #470–#475 | `domutils` 2.8.0／3.2.2，`documentation/yarn.lock` | 修補版 4.1.0 只有 ESM，且要 `domhandler` 6；現用的 `cheerio`、`css-select`、`htmlparser2` 仍要求 2.x／3.x，硬改 `resolutions` 等於強迫它們跨大版本。文件站只在建置時解析自己的文件，本線也不部署它 | `cheerio` 或 Docusaurus 改用 `domutils` 4 |
 | #448–#450 | `css-what` 6.2.2，`documentation/yarn.lock` | 同上，修補版是 8.1.0，`css-select` 4.x／5.x 要求 6.x | `css-select` 5.x 的相依改用 `css-what` 8，或 `cheerio-select` 升級 |
+
+## 2026-12-26：在 Windows 跑 Khoj 自己的測試
+
+**決定**：新增 `product-tests.yml`，推到 `verify/*` 分支時在 GitHub 的 Windows 上用內嵌 Postgres 跑 `tests/`。同步上游或升級產品依賴前先推驗證分支，看過結果再併入 `main`。上游的 `test.yml` 只在 `khoj-ai/khoj` 執行，本線原本沒有跑過完整的產品測試。
+
+**第一次跑就找到的錯誤**：Khoj 在 D 槽執行、家目錄在 C 槽時，`orgnode.normalize_filename` 會因為 Windows 沒有跨磁碟機的相對路徑而失敗，所有 `.org` 檔都不會被索引，只在日誌留下 `Unable to process file`。改成退回絕對路徑，測試在 `tests/test_orgnode.py`。
+
+**刻意不測的部分**：
+
+- `datasets`、`pandas`、`pyarrow` 不安裝。只有 `tests/evals` 用得到，一般安裝也沒有；裝了之後 `sentence-transformers` 啟動時會載入 `pyarrow`，在該環境會存取違規而崩潰。
+- 本機模式的 operator 編輯檔案測試在 Windows 略過。它用 `bash`、`sed`、`python3`，而產品固定在 Linux 容器內執行它。
+- Unix socket 與檔案權限位元的檢查在 Windows 略過，因為 Windows 沒有對應的功能。

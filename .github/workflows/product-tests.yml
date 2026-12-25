@@ -64,8 +64,10 @@ jobs:
           export PGSERVER_DATA_DIR="$RUNNER_TEMP/pg"
           .venv/Scripts/python -m pytest tests/test_auth.py --collect-only -q -s
 
+      # Name each test, print all stacks when one hangs and stop early, so a broken suite explains itself.
       - name: Run tests
+        timeout-minutes: 25
         shell: bash
         run: |
           export PGSERVER_DATA_DIR="$RUNNER_TEMP/pg"
-          .venv/Scripts/python -m pytest ${{ matrix.select }} -m "not chatquality" -q -ra --tb=short --durations=10
+          .venv/Scripts/python -m pytest ${{ matrix.select }} -m "not chatquality" -v -ra --tb=short --durations=10 --maxfail=8 -o faulthandler_timeout=240
