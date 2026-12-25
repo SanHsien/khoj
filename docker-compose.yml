@@ -34,13 +34,13 @@ services:
   computer:
     container_name: khoj-computer
     image: ghcr.io/khoj-ai/khoj-computer:latest
+    # `operator` is the older name of this profile in this fork; both work.
     profiles:
+      - computer
       - operator
     # build:
     #   context: .
     #   dockerfile: computer.Dockerfile
-    profiles:
-      - computer
     ports:
       - "127.0.0.1:5900:5900"
     volumes:

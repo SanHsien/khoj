@@ -11,7 +11,7 @@
 
 這個 fork 適合作為 Windows 本機、給 Agent 維護的 Khoj 自託管線。產品行為跟隨 `khoj-ai/khoj` `ae229ca`，再加上本線 overlay：Compose 埠綁 `127.0.0.1`、關掉匿名模式與遙測、computer 服務走 `--profile operator`、UI-TARS 用 `ast.literal_eval`、operator 本機指令走 `bash -c`。
 
-預設 `docker compose up` 只聽本機、要登入、不送遙測。檔裡仍有範例管理員密碼與 `KHOJ_DJANGO_SECRET_KEY=secret`；把埠改成對區網或網際網路開放前必須換掉。
+預設 `docker compose up` 只聽本機、要登入、不送遙測。檔裡仍有範例管理員密碼（`KHOJ_DJANGO_SECRET_KEY` 不設就自動產生並存在 `khoj_config` 磁碟區（2.0 起））；把埠改成對區網或網際網路開放前必須換掉。
 
 不把 fork 當成第二個官方產品 repo。Docker 映像、PyPI `khoj`、docs.khoj.dev 與 Obsidian 外掛仍屬上游。本線 Windows gate **不安裝** torch／Django（只裝離線契約測試用的 `google-genai` 等釘版套件），因此 **不能** 證明 Khoj 伺服器在這台 Windows 上已可對話。
 
@@ -73,7 +73,7 @@ pwsh -NoProfile -File tools\dev_check.ps1
 |---|---|---|
 | R-09 | P3 | **不 pin** 上游 workflow 的浮動 Action tag。那些 job 已閘在 `khoj-ai/khoj`，本 fork 不會跑。本線 `ci.yml`／CodeQL／upstream-check／freshness 已 SHA pin |
 | R-11 | P3 | 產品 Python `<3.13`；維護 gate 用 3.14。這是執行環境事實，不是 bug |
-| R-12 | P3 | Compose 仍寫範例管理員密碼與 `KHOJ_DJANGO_SECRET_KEY=secret`、Postgres `postgres/postgres`（DB 未發佈埠）。本機 loopback 可接受；對網開放前必須改。from-source fallback 仍是 `!secret` |
+| R-12 | P3 | Compose 仍寫範例管理員密碼與 `KHOJ_DJANGO_SECRET_KEY=secret`、Postgres `postgres/postgres`（DB 未發佈埠）。本機 loopback 可接受；對網開放前必須改。from-source fallback 仍是 `!secret`。2026-12-26 更新：密鑰改為自動產生（隨 2.0 同步），只剩範例密碼 |
 
 ## 已檢查、不列為 finding
 
@@ -102,7 +102,7 @@ pwsh -NoProfile -File tools\dev_check.ps1
 
 ## 建議下一步
 
-1. 本機當日常第二大腦：`docker compose up -d` 後用管理員帳密登入，改掉範例密碼與 `KHOJ_DJANGO_SECRET_KEY`，再連 Ollama。
+1. 本機當日常第二大腦：`docker compose up -d` 後用管理員帳密登入，改掉範例密碼，再連 Ollama。
 2. 要開 operator：`docker compose --profile operator up -d` 並設 `KHOJ_OPERATOR_ENABLED=True`。
 3. 上游 PR #1409（SECRET_KEY 警告）、#1408（`ast.literal_eval`）若進 `master`，同步時對 overlay 做三方合併，不要盲目覆蓋本線硬化。
 4. 之後維護直接推 `origin/main`。回貢需當次對話明確同意。

@@ -78,7 +78,7 @@ cd khoj
 docker compose up -d
 ```
 
-The app listens on http://127.0.0.1:42110. Official images remain `ghcr.io/khoj-ai/khoj`. This fork's Compose binds that port to loopback, disables `--anonymous-mode`, and sets `KHOJ_TELEMETRY_DISABLE=True`. The computer/VNC service starts only with `docker compose --profile operator up`. Change the sample admin password and `KHOJ_DJANGO_SECRET_KEY` before exposing the port beyond localhost.
+The app listens on http://127.0.0.1:42110. Official images remain `ghcr.io/khoj-ai/khoj`. This fork's Compose binds that port to loopback, disables `--anonymous-mode`, and sets `KHOJ_TELEMETRY_DISABLE=True`. The computer/VNC service starts only with `docker compose --profile operator up`. Change the sample admin password before exposing the port beyond localhost. `KHOJ_DJANGO_SECRET_KEY` is generated and kept in the `khoj_config` volume when unset (since 2.0).
 
 ## Developing this fork
 

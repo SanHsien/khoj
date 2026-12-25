@@ -115,7 +115,8 @@ def test_compose_overlay_hardens_local_defaults() -> None:
     command_lines = [line for line in compose.splitlines() if line.lstrip().startswith("command:")]
     assert command_lines, "server command missing"
     assert all("--anonymous-mode" not in line for line in command_lines)
-    assert "profiles:" in compose
+    # Exactly once: a merge once left the key twice in the computer service, and Compose then refuses the whole file.
+    assert compose.count("\n    profiles:") == 1
     assert "operator" in compose
 
 
@@ -156,7 +157,7 @@ def test_baseline_file_is_valid_and_complete() -> None:
     assert baseline["repo"] == "https://github.com/khoj-ai/khoj.git"
     assert baseline["branch"] == "master"
     assert len(baseline["reviewed_through"]) == 40
-    assert baseline["reviewed_through"] == "ae229ca894c0b80ad84664afcfdde523b5e87057"
+    assert baseline["reviewed_through"] == "df727c9994dabfe12139b5bbcb55bf05280306e9"
     # The date is pinned as a shape, not as a literal. A hardcoded date turns
     # every legitimate upstream review into a test failure, and the pressure is
     # then to edit the test rather than to record the review.

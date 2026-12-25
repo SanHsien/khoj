@@ -20,6 +20,7 @@ FORK_OWN = {
     "dependency-freshness.yml",
     "docker-build-check.yml",
     "docker-compose-smoke.yml",
+    "product-tests.yml",
     "upstream-check.yml",
 }
 GATE = re.compile(r"^if:\s*.*github\.repository == 'khoj-ai/khoj'")

@@ -727,6 +727,7 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 **與上游不同的地方**
 
 - **舊款 Claude 不送思考參數**：上游 2.0 對所有 Claude 模型都送 `thinking: adaptive` 與 `effort`，但 4.5 以前的型號會因此回 400。本線仍保留這些型號的價格，所以 `anthropic/utils.py` 的 `supports_adaptive_thinking` 會讓它們兩個參數都不送。舊的 `budget_tokens`、`temperature`、assistant prefill 處理已隨上游移除。
+- **Gemini 照上游**：2.0 起所有 Gemini 模型都用 `thinking_level`，不再用 `thinking_budget`。只有管理者替模型設定思考強度時才會送出。Google 的文件沒有說明 2.5 Pro／Flash 收到它會怎樣，也沒有用真實金鑰試過；若有人回報 400，先把該模型的思考強度清空。
 - **保留的 fork overlay**：README／CONTRIBUTING／Issue 範本、發佈閘門、Compose 硬化、寄信 autoescape、Host 標頭檢查、日誌注入防護、桌面版的相依覆寫、正確的模型價格。
 - **沒有帶入**：上游新增的 `pr-gate.yml`、`auto-triage.yml`、`codespell.yml`，只服務上游自己的 Issue／PR 流程。
 - **產品測試改在 GitHub 上跑**：上游的 `test.yml` 只在上游 repo 執行，本線的 CI 只測 `tools/`。新增 `product-tests.yml`，推到 `verify/**` 分支就在 Windows 上跑整套產品測試。
@@ -754,3 +755,12 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 - **#1558**：同步 GitHub／Notion 時會刪除「這次沒抓到」的項目。來源只是暫時抓取失敗時，整份索引會被誤刪。上游補上「抓取成功才刪除」後再審。
 - **#1560**：改動串流輸出的判斷，範圍大且沒有對應問題回報。
 - 其餘 PR 已包含在這 87 個提交內，或只新增供應商、只改文件。
+
+## 2026-12-26：13 筆 Dependabot 告警延後
+
+| 告警 | 套件 | 為什麼現在不修 | 重新處理的條件 |
+| --- | --- | --- | --- |
+| #458（critical）、#459、#460 | `orjson` 3.11.7，`uv.lock` | 查 PyPI 與 GHSA 都沒有修補版（最新 3.13.0 仍受影響）。產品程式沒有直接匯入，只由 `langsmith`、`langgraph-sdk` 帶入 | `orjson` 釋出 3.13.0 以後的版本，就 `uv lock --upgrade-package orjson` |
+| #468 | `pillow` 13.0.0，`uv.lock` | 沒有修補版。問題在 `ImageMath`，產品程式沒有使用 | `pillow` 釋出 13.0.0 以後的版本 |
+| #470–#475 | `domutils` 2.8.0／3.2.2，`documentation/yarn.lock` | 修補版 4.1.0 只有 ESM，且要 `domhandler` 6；現用的 `cheerio`、`css-select`、`htmlparser2` 仍要求 2.x／3.x，硬改 `resolutions` 等於強迫它們跨大版本。文件站只在建置時解析自己的文件，本線也不部署它 | `cheerio` 或 Docusaurus 改用 `domutils` 4 |
+| #448–#450 | `css-what` 6.2.2，`documentation/yarn.lock` | 同上，修補版是 8.1.0，`css-select` 4.x／5.x 要求 6.x | `css-select` 5.x 的相依改用 `css-what` 8，或 `cheerio-select` 升級 |

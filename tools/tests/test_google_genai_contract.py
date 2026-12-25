@@ -149,11 +149,14 @@ def adapter(monkeypatch):
     for backend in (httpx, httpx2):
         if backend is not None:
             patch_backend(backend)
+    # With aiohttp installed (as in the product) the SDK streams through it, past the stub and out to the network.
+    monkeypatch.setattr("google.genai._api_client.has_aiohttp", False, raising=False)
     namespace = dict(
         genai=genai,
         gtypes=gtypes,
         gerrors=genai.errors,
         httpx=httpx,
+        httpx2=httpx2,
         json=json,
         logging=logging,
         os=os,
@@ -233,7 +236,6 @@ def test_async_stream_uses_actual_sdk(adapter):
             async for part in namespace["gemini_chat_completion_with_backoff"](
                 [ChatMessage(role="user", content="synthetic stream")],
                 "gemini-2.5-flash",
-                0.5,
                 "synthetic-not-a-real-key",
                 None,
                 tracer={},
@@ -245,7 +247,7 @@ def test_async_stream_uses_actual_sdk(adapter):
     assert [part.thought for part in chunks if part.thought] == ["synthetic thought"]
     assert "".join(part.text or "" for part in chunks) == "offline answer"
     assert len(captured) == 1 and "streamGenerateContent" in captured[0][0]
-    assert captured[0][1]["generationConfig"]["stopSequences"] == ["Notes:\n["]
+    assert captured[0][1]["generationConfig"]["thinkingConfig"] == {"thinking_level": "HIGH", "include_thoughts": True}
 
 
 class StaticTokenCredentials(Credentials):
