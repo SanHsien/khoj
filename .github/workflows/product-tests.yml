@@ -24,10 +24,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: agents
-            # Slow: most of these index the sample notes on the runner's CPU first, about 3.5 minutes each.
-            select: tests/test_agents.py
+          # Slow: most agent tests index the sample notes on the runner's CPU first, about 3.5 minutes each.
+          # The three -k filters split the file by test name and together select every test in it.
+          - part: agents-search
+            placeholder_key: true
+            select: tests/test_agents.py -k "knowledge_base_and_search"
+          - part: agents-knowledge
+            placeholder_key: true
+            select: tests/test_agents.py -k "knowledge_base and not knowledge_base_and_search"
+          - part: agents-other
+            placeholder_key: true
+            select: tests/test_agents.py -k "not knowledge_base"
           - part: chat
+            placeholder_key: true
             select: tests/test_chat_model_selection.py tests/test_chat_providers.py tests/test_conversation_export.py tests/test_conversation_utils.py tests/test_online_chat_actors.py tests/test_online_chat_director.py tests/test_research_limits.py
           - part: server
             select: tests/test_api_automation.py tests/test_auth.py tests/test_client.py tests/test_email.py tests/test_memories_api.py tests/test_memory_settings.py tests/test_multiple_users.py
@@ -41,8 +50,9 @@ jobs:
       USE_EMBEDDED_DB: "true"
       KHOJ_TELEMETRY_DISABLE: "true"
       SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0"
-      # Not a key. Fixtures only need a value to store; tests that call a real model stay skipped without KHOJ_TEST_CHAT_PROVIDER.
-      GEMINI_API_KEY: "placeholder-not-a-key"
+      # Not a key. The agents and chat fixtures only need a value to store. The other parts must not get one:
+      # tests/test_api_automation.py takes any value as permission to call Gemini.
+      GEMINI_API_KEY: ${{ matrix.placeholder_key && 'placeholder-not-a-key' || '' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
