@@ -5,8 +5,8 @@ import os
 
 import pytest
 
-from khoj.database.adapters import EntryAdapters
-from khoj.database.models import Entry, GithubConfig, KhojUser
+from khoj.database.adapters import EntryAdapters, aget_default_search_model
+from khoj.database.models import Entry, EntryDates, GithubConfig, KhojUser, SearchModelConfig
 from khoj.processor.content.github.github_to_entries import GithubToEntries
 from khoj.processor.content.org_mode.org_to_entries import OrgToEntries
 from khoj.processor.content.text_to_entries import TextToEntries
@@ -403,6 +403,141 @@ def test_text_search_setup_github(search_config, default_user: KhojUser):
     assert embeddings > 1
 
 
+@pytest.mark.anyio
+@pytest.mark.django_db(transaction=True)
+async def test_aget_default_search_model_creates_model_if_none_configured():
+    # Arrange
+    await SearchModelConfig.objects.all().adelete()
+
+    # Act
+    search_model = await aget_default_search_model()
+
+    # Assert
+    assert search_model is not None
+    assert await SearchModelConfig.objects.acount() == 1
+
+
 def verify_embeddings(expected_count, user):
     embeddings = Entry.objects.filter(user=user, file_type="org").count()
     assert embeddings == expected_count
+
+
+@pytest.mark.django_db
+def test_date_filter_uses_exclusive_upper_bound(default_user: KhojUser):
+    # Arrange
+    search_model = SearchModelConfig.objects.first() or SearchModelConfig.objects.create()
+    jan1_entry, jan2_entry = Entry.objects.bulk_create(
+        [
+            Entry(
+                user=default_user,
+                embeddings=[0.0] * 384,
+                raw="meeting on 1984-01-01",
+                compiled="meeting on 1984-01-01",
+                hashed_value="date-filter-jan1",
+                file_path="jan1.txt",
+                file_type="plaintext",
+                file_source="computer",
+                search_model=search_model,
+            ),
+            Entry(
+                user=default_user,
+                embeddings=[0.0] * 384,
+                raw="meeting on 1984-01-02",
+                compiled="meeting on 1984-01-02",
+                hashed_value="date-filter-jan2",
+                file_path="jan2.txt",
+                file_type="plaintext",
+                file_source="computer",
+                search_model=search_model,
+            ),
+        ]
+    )
+    from datetime import date
+
+    EntryDates.objects.create(date=date(1984, 1, 1), entry=jan1_entry)
+    EntryDates.objects.create(date=date(1984, 1, 2), entry=jan2_entry)
+
+    # Act
+    same_day = list(
+        EntryAdapters.apply_filters(default_user, 'meeting dt:"1984-01-01"').values_list("file_path", flat=True)
+    )
+    before_jan2 = list(
+        EntryAdapters.apply_filters(default_user, 'meeting dt<"1984-01-02"').values_list("file_path", flat=True)
+    )
+    through_jan1 = list(
+        EntryAdapters.apply_filters(default_user, 'meeting dt<="1984-01-01"').values_list("file_path", flat=True)
+    )
+
+    # Assert
+    assert same_day == ["jan1.txt"]
+    assert before_jan2 == ["jan1.txt"]
+    assert through_jan1 == ["jan1.txt"]
+
+
+def test_search_type_to_embeddings_type_maps_image_and_docx():
+    from khoj.database.models import Entry as DbEntry
+    from khoj.utils.config import SearchType
+
+    assert text_search.search_type_to_embeddings_type[SearchType.Image.value] == DbEntry.EntryType.IMAGE
+    assert text_search.search_type_to_embeddings_type[SearchType.Docx.value] == DbEntry.EntryType.DOCX
+
+
+@pytest.mark.anyio
+async def test_text_search_query_supports_image_and_docx(monkeypatch):
+    from khoj.database.models import Entry as DbEntry
+    from khoj.utils.config import SearchType
+
+    captured_file_types = []
+
+    class DummyHits(list):
+        def all(self):
+            return self
+
+    def fake_search_with_embeddings(**kwargs):
+        captured_file_types.append(kwargs["file_type_filter"])
+        return DummyHits()
+
+    monkeypatch.setattr(EntryAdapters, "search_with_embeddings", fake_search_with_embeddings)
+
+    for search_type in [SearchType.Image, SearchType.Docx]:
+        await text_search.query(
+            "test query",
+            user=None,
+            type=search_type,
+            question_embedding=[0.0] * 384,
+        )
+
+    assert captured_file_types == [DbEntry.EntryType.IMAGE, DbEntry.EntryType.DOCX]
+
+
+@pytest.mark.anyio
+async def test_execute_search_runs_for_image_and_docx_types(monkeypatch, default_user):
+    from types import SimpleNamespace
+
+    from khoj.routers import helpers
+    from khoj.utils import state
+    from khoj.utils.config import SearchType
+
+    queried_types = []
+
+    class DummyEmbeddings:
+        def embed_query(self, query):
+            return [0.0] * 384
+
+    async def fake_query(raw_query, user, type, question_embedding=None, max_distance=None, agent=None):
+        queried_types.append(type)
+        return []
+
+    monkeypatch.setattr(helpers, "get_default_search_model", lambda: SimpleNamespace(name="default"))
+    monkeypatch.setattr(state, "embeddings_model", {"default": DummyEmbeddings()})
+    monkeypatch.setattr(
+        state,
+        "cross_encoder_model",
+        {"default": SimpleNamespace(inference_server_enabled=lambda: False)},
+    )
+    monkeypatch.setattr(text_search, "query", fake_query)
+
+    await helpers.execute_search(default_user, "docx search", t=SearchType.Docx)
+    await helpers.execute_search(default_user, "image search", t=SearchType.Image)
+
+    assert queried_types == [SearchType.Docx, SearchType.Image]

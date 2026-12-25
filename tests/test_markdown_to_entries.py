@@ -98,7 +98,7 @@ def test_extract_entries_with_different_level_headings(tmp_path):
     # Assert
     assert len(entries) == 2
     assert len(entries[1]) == 2
-    assert entries[1][0].raw == "# Heading 1\n## Sub-Heading 1.1", "Ensure entry includes heading ancestory"
+    assert entries[1][0].raw == "# Heading 1\n## Sub-Heading 1.1", "Ensure entry includes heading ancestry"
     assert entries[1][1].raw == "# Heading 2\n"
 
 
@@ -122,8 +122,8 @@ def test_extract_entries_with_non_incremental_heading_levels(tmp_path):
     # Assert
     assert len(entries) == 2
     assert len(entries[1]) == 3
-    assert entries[1][0].raw == "# Heading 1\n#### Sub-Heading 1.1", "Ensure entry includes heading ancestory"
-    assert entries[1][1].raw == "# Heading 1\n## Sub-Heading 1.2", "Ensure entry includes heading ancestory"
+    assert entries[1][0].raw == "# Heading 1\n#### Sub-Heading 1.1", "Ensure entry includes heading ancestry"
+    assert entries[1][1].raw == "# Heading 1\n## Sub-Heading 1.2", "Ensure entry includes heading ancestry"
     assert entries[1][2].raw == "# Heading 2\n"
 
 
@@ -150,9 +150,7 @@ body line 2
     assert len(entries[1]) == 3
     assert entries[1][0].raw == "\nText before headings"
     assert entries[1][1].raw == "# Heading 1\nbody line 1"
-    assert entries[1][2].raw == "# Heading 1\n## Heading 2\nbody line 2\n", (
-        "Ensure raw entry includes heading ancestory"
-    )
+    assert entries[1][2].raw == "# Heading 1\n## Heading 2\nbody line 2\n", "Ensure raw entry includes heading ancestry"
 
 
 def test_parse_markdown_file_into_single_entry_if_small(tmp_path):
@@ -211,35 +209,53 @@ longer body line 2.1
     )
 
 
-def test_extract_markdown_with_heading_markers_without_titles(tmp_path):
-    "Index large markdown with heading markers that have no title (e.g. empty '#' lines) instead of hanging."
+def test_split_large_cjk_markdown_entry_by_headings(tmp_path):
+    "Count CJK characters as tokens to split large CJK markdown entries, as CJK text has no spaces between words."
     # Arrange
-    entry = """
-Notes on the backup script
-####
-body line 1 is long enough to exceed the token limit
-#\tTabbed heading
-body line 2 is long enough to exceed the token limit
+    entry = """# 人工智能
+## 机器学习
+机器学习是人工智能的一个分支，让计算机从数据中学习。
+## 深度学习
+深度学习使用多层神经网络，从大量数据中学习特征。
 """
     data = {
         f"{tmp_path}": entry,
     }
-    result = {}
-
-    def extract():
-        result["entries"] = MarkdownToEntries.extract_markdown_entries(markdown_files=data, max_tokens=5)
 
     # Act
-    # Extract Entries from specified Markdown files. Run in a thread to fail instead of hanging the test suite.
-    extraction = threading.Thread(target=extract, daemon=True)
-    extraction.start()
-    extraction.join(timeout=10)
+    # Extract Entries from specified Markdown files
+    entries = MarkdownToEntries.extract_markdown_entries(markdown_files=data, max_tokens=30)
 
     # Assert
-    assert not extraction.is_alive(), "Extracting markdown entries did not finish"
-    entries = result["entries"]
-    assert len(entries[1]) > 0
-    assert "body line 2" in "".join([entry.raw for entry in entries[1]])
+    assert [entry.raw for entry in entries[1]] == [
+        "# 人工智能\n## 机器学习\n机器学习是人工智能的一个分支，让计算机从数据中学习。",
+        "# 人工智能\n## 深度学习\n深度学习使用多层神经网络，从大量数据中学习特征。\n",
+    ]
+
+
+def test_extract_markdown_with_untitled_heading_markers(tmp_path):
+    "Index large markdown entries with heading markers that have no title, like empty or tab separated markers."
+    # Arrange
+    entry = """
+# Heading 1
+body line 1
+##
+body line 2
+####
+#\ttab separated title
+body line 3
+"""
+    data = {
+        f"{tmp_path}": entry,
+    }
+
+    # Act
+    # Extract Entries from specified Markdown files
+    entries = MarkdownToEntries.extract_markdown_entries(markdown_files=data, max_tokens=3)
+
+    # Assert
+    assert len(entries[1]) == 1
+    assert entries[1][0].raw == entry.lstrip("\n")
 
 
 def test_line_number_tracking_in_recursive_split():
@@ -294,6 +310,25 @@ def test_line_number_tracking_in_recursive_split():
         ), (
             f"First non-heading line '{cleaned_first_entry_line}' in {entry.raw} does not match line {line_number_from_uri} in file: '{line_in_file}' or next line '{next_line_in_file}'"
         )
+
+
+def test_identical_markdown_sections_keep_their_own_file_attribution():
+    "Identical sections in different files must not be attributed to the last file seen."
+    # Arrange
+    section = "# Notes\nsame boilerplate\n"
+    data = {
+        "/notes/first.md": section,
+        "/notes/second.md": section,
+    }
+
+    # Act
+    _, entries = MarkdownToEntries.extract_markdown_entries(markdown_files=data)
+
+    # Assert
+    assert [entry.file for entry in entries] == ["/notes/first.md", "/notes/second.md"]
+    assert entries[0].uri == "file:///notes/first.md#line=1"
+    assert entries[1].uri == "file:///notes/second.md#line=1"
+    assert entries[0].compiled.startswith("# /notes/first.md")
 
 
 # Helper Functions

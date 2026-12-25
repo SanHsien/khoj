@@ -6,7 +6,7 @@
 ;;         Saba Imran <saba@khoj.dev>
 ;; Description: Your Second Brain
 ;; Keywords: search, chat, ai, org-mode, outlines, markdown, pdf, image
-;; Version: 2.0.0-beta.28
+;; Version: 2.0.0
 ;; Package-Requires: ((emacs "27.1") (transient "0.3.0") (dash "2.19.1"))
 ;; URL: https://github.com/khoj-ai/khoj/tree/master/src/interface/emacs
 
@@ -179,7 +179,7 @@ NO-PAGING FILTER))
    "C-c RET | improve sort \n"))
 
 (defvar khoj--rerank nil "Track when re-rank of results triggered.")
-(defvar khoj--reference-count 0 "Track number of references currently in chat bufffer.")
+(defvar khoj--reference-count 0 "Track number of references currently in chat buffer.")
 (defun khoj--improve-sort () "Use cross-encoder to improve sorting of search results." (interactive) (khoj--incremental-search t))
 (defun khoj--make-search-keymap (&optional existing-keymap)
   "Setup keymap to configure Khoj search. Build of EXISTING-KEYMAP when passed."
@@ -547,17 +547,27 @@ As first result is the current entry at point."
     ((lambda (response) (if is-find-similar (seq-drop response 1) response)))
     ;; Extract and render each org-mode entry from response
     (mapcar (lambda (json-response-item)
-              (thread-last
-                ;; Extract org entry from each item in json response
-                (cdr (assoc 'entry json-response-item))
-                ;; Format org entry as a string
-                (format "%s")
-                ;; Standardize results to 2nd level heading for consistent rendering
-                (replace-regexp-in-string "^\*+" "**"))))
+              (let ((entry (thread-last
+                             ;; Extract org entry from each item in json response
+                             (cdr (assoc 'entry json-response-item))
+                             ;; Format org entry as a string
+                             (format "%s")
+                             ;; Standardize results to 2nd level heading for consistent rendering
+                             (replace-regexp-in-string "^\*+" "**"))))
+                ;; Add 2nd level heading to entries without one, like org files with only a title
+                (unless (string-prefix-p "** " entry)
+                  (setq entry (concat "** " (string-trim-left entry))))
+                ;; End entry with newline to render the next entry heading on its own line
+                (if (string-suffix-p "\n" entry) entry (concat entry "\n")))))
     ;; Render entries into org formatted string with query set as as top level heading
     (format "* %s\n%s\n" (if is-find-similar (khoj--construct-find-similar-title query) query))
     ;; remove leading (, ) or SPC from extracted entries string
     (replace-regexp-in-string "^[\(\) ]" "")))
+
+(defun khoj--format-pdf-entry (json-response-item)
+  "Format matched chunk of PDF JSON-RESPONSE-ITEM as an org entry.
+Its compiled text starts with the file name and page number as heading."
+  (format "** %s\n\n" (cdr (assoc 'compiled (assoc 'additional json-response-item)))))
 
 (defun khoj--extract-entries-as-pdf (json-response query is-find-similar)
   "Convert JSON-RESPONSE, QUERY from API to PDF entries.
@@ -568,12 +578,7 @@ As first result is the current entry at point."
     ;; filter our first result if is find similar as it'll be the current entry at point
     ((lambda (response) (if is-find-similar (seq-drop response 1) response)))
     ;; Extract and render each pdf entry from response
-    (mapcar (lambda (json-response-item)
-              (thread-last
-                ;; Extract pdf entry from each item in json response
-                (cdr (assoc 'compiled (assoc 'additional json-response-item)))
-                ;; Format pdf entry as a org entry string
-                (format "** %s\n\n"))))
+    (mapcar #'khoj--format-pdf-entry)
     ;; Render entries into org formatted string with query set as as top level heading
     (format "* %s\n%s\n" (if is-find-similar (khoj--construct-find-similar-title query) query))
     ;; remove leading (, ) or SPC from extracted entries string
@@ -616,22 +621,23 @@ As first result is the current entry at point."
                ((lambda (response) (if is-find-similar (seq-drop response 1) response)))
                ;; extract and render entries from API response
                (mapcar (lambda (json-response-item)
-                         (thread-last
-                           ;; Extract pdf entry from each item in json response
-                           (cdr (assoc 'entry json-response-item))
-                           (format "%s\n\n")
-                           ;; Standardize results to 2nd level heading for consistent rendering
-                           (replace-regexp-in-string "^\*+" "")
-                           ;; Standardize results to 2nd level heading for consistent rendering
-                           (replace-regexp-in-string "^\#+" "")
-                           ;; Format entries as org entry string
-                           (format "** %s"))))
+                         (if (string-suffix-p ".pdf" (or (cdr (assoc 'file (assoc 'additional json-response-item))) "") t)
+                             ;; Render matched chunk of pdf entry instead of its whole page
+                             (khoj--format-pdf-entry json-response-item)
+                           (thread-last
+                             ;; Extract entry from each item in json response
+                             (cdr (assoc 'entry json-response-item))
+                             (format "%s\n\n")
+                             ;; Standardize results to 2nd level heading for consistent rendering
+                             (replace-regexp-in-string "^\*+" "")
+                             ;; Standardize results to 2nd level heading for consistent rendering
+                             (replace-regexp-in-string "^\#+" "")
+                             ;; Format entries as org entry string
+                             (format "** %s")))))
                ;; Set query as heading in rendered results buffer
                (format "* %s\n%s\n" (if is-find-similar (khoj--construct-find-similar-title query) query))
                ;; remove leading (, ) or SPC from extracted entries string
-               (replace-regexp-in-string "^[\(\) ]" "")
-               ;; remove trailing (, ) or SPC from extracted entries string
-               (replace-regexp-in-string "[\(\) ]$" "")))
+               (replace-regexp-in-string "^[\(\) ]" "")))
 
 (defun khoj--buffer-name-to-content-type (buffer-name)
   "Infer content type based on BUFFER-NAME."
@@ -1117,11 +1123,13 @@ Run CALLBACK with CBARGS on formatted message."
 
 (defun khoj--delete-open-network-connections-to-server ()
   "Delete all network connections to khoj server."
-  (dolist (proc (process-list))
-    (let ((proc-buf (buffer-name (process-buffer proc)))
-          (khoj-network-proc-buf (string-join (split-string khoj-server-url "://") " ")))
-      (when (string-match (format "%s" khoj-network-proc-buf) proc-buf)
-        (ignore-errors (delete-process proc))))))
+  (let ((khoj-network-proc-buf (string-join (split-string khoj-server-url "://") " ")))
+    (dolist (proc (process-list))
+      (let ((proc-buf (process-buffer proc)))
+        (when (and proc-buf
+                   (buffer-live-p proc-buf)
+                   (string-match-p (regexp-quote khoj-network-proc-buf) (buffer-name proc-buf)))
+          (ignore-errors (delete-process proc)))))))
 
 (defun khoj--teardown-incremental-search ()
   "Teardown hooks used for incremental search."

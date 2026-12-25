@@ -28,6 +28,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'dash)
 (require 'ert)
 (require 'khoj)
@@ -110,6 +111,47 @@ Penance to Immortality\n\
 \n\
 Rule everything\n\
 \n"))))
+
+
+(ert-deftest khoj-tests--extract-org-entry-with-only-title ()
+  "Test org entry of file with only a title is rendered as a heading."
+  (should
+   (equal
+    (khoj--extract-entries-as-org '(((entry . " Solar lighting\nA project note."))) "solar" nil)
+    "* solar\n** Solar lighting\nA project note.\n\n")))
+
+
+(ert-deftest khoj-tests--extract-org-entry-with-title-and-headings ()
+  "Test org entry of file with title, preamble and headings is rendered under 2nd level headings."
+  (should
+   (equal
+    (khoj--extract-entries-as-org '(((entry . " Garden\nPreamble.\n* Tomatoes\nWater daily.\n"))) "garden" nil)
+    "* garden\n** Garden\nPreamble.\n** Tomatoes\nWater daily.\n\n")))
+
+
+(ert-deftest khoj-tests--extract-org-entries-with-and-without-headings ()
+  "Test org entries with and without headings are rendered as separate headings."
+  (should
+   (equal
+    (khoj--extract-entries-as-org
+     '(((entry . " First title\nFirst note.")) ((entry . "*** Heading\nSecond note.\n")) ((entry . " Last title\nLast note.")))
+     "query" nil)
+    "* query\n** First title\nFirst note.\n** Heading\nSecond note.\n** Last title\nLast note.\n\n")))
+
+
+(ert-deftest khoj-tests--extract-entries-with-pdf ()
+  "Test pdf entry in results of all content types is rendered as matched chunk with page."
+  (let ((json-response
+         '(((entry . "Full page text with a useful excerpt.")
+            (additional . ((file . "/docs/paper.PDF")
+                           (compiled . "/docs/paper.PDF (page 2)\nA useful excerpt."))))
+           ((entry . "## Notes\nMarkdown excerpt")
+            (additional . ((file . "/docs/notes.md")
+                           (compiled . "## Notes Markdown excerpt")))))))
+    (should
+     (equal
+      (khoj--extract-entries json-response "query" nil)
+      "* query\n** /docs/paper.PDF (page 2)\nA useful excerpt.\n\n**  Notes\nMarkdown excerpt\n\n\n"))))
 
 
 
@@ -262,6 +304,30 @@ Content-Type: text/org\r\n\r\n\
       (delete-file upgrade-file)
       (delete-file act-file))))
 
+(ert-deftest khoj-tests--delete-open-network-connections-to-server ()
+  "Test only network processes connected to the Khoj server are deleted."
+  (let* ((khoj-server-url "https://app.khoj.dev")
+         (khoj-buffer (generate-new-buffer " *https app.khoj.dev*"))
+         (regexp-lookalike-buffer (generate-new-buffer " *https appXkhojYdev*"))
+         (unrelated-buffer (generate-new-buffer " *https example.com*"))
+         (process-buffers `((khoj-process . ,khoj-buffer)
+                            (regexp-lookalike-process . ,regexp-lookalike-buffer)
+                            (unrelated-process . ,unrelated-buffer)
+                            (bufferless-process . nil)))
+         deleted-processes)
+    (unwind-protect
+        (cl-letf (((symbol-function 'process-list)
+                   (lambda () (mapcar #'car process-buffers)))
+                  ((symbol-function 'process-buffer)
+                   (lambda (proc) (alist-get proc process-buffers)))
+                  ((symbol-function 'delete-process)
+                   (lambda (proc) (push proc deleted-processes))))
+          ;; Reproduce the failure callback running in a matching URL buffer.
+          (with-current-buffer khoj-buffer
+            (khoj--delete-open-network-connections-to-server))
+          (should (equal deleted-processes '(khoj-process))))
+      (mapc #'kill-buffer (list khoj-buffer regexp-lookalike-buffer unrelated-buffer)))))
+
 (ert-deftest khoj-tests--extract-online-references ()
   (let* (;; Arrange
          (onlineContext '((Albert\ Einstein\ wife
@@ -325,7 +391,7 @@ Content-Type: text/org\r\n\r\n\
                            (peopleAlsoAsk . [((link . "https://en.wikipedia.org/wiki/Albert_II,_Prince_of...")
                                               (title . "Albert II, Prince of Monaco - Wikipedia")
                                               (snippet . "In July 2011, Prince Albert married South African ...")
-                                              (question . "How many children does Prince Albert of Monaco hav..."))]))))
+                                              (question . "How many children does Prince Albert of Monaco hav..."))])))) ; codespell:ignore hav
          ;; Act
          (result (khoj--extract-online-references
                   '(organic knowledgeGraph peopleAlsoAsk webpages)

@@ -12,6 +12,7 @@ from khoj.processor.conversation.openai.utils import (
     responses_chat_completion_with_backoff,
     responses_completion_with_backoff,
     supports_responses_api,
+    supports_tool_calling,
     to_openai_tools,
 )
 from khoj.processor.conversation.utils import (
@@ -31,7 +32,7 @@ def openai_send_message_to_model(
     response_type="text",
     response_schema=None,
     tools: list[ToolDefinition] = None,
-    deepthought=False,
+    effort: str | None = None,
     api_base_url: str | None = None,
     tracer: dict = {},
 ):
@@ -42,7 +43,7 @@ def openai_send_message_to_model(
     model_kwargs: Dict[str, Any] = {}
     json_support = get_structured_output_support(model, api_base_url)
     strict = not is_cerebras_api(api_base_url)
-    if tools and json_support == StructuredOutputSupport.TOOL:
+    if tools and supports_tool_calling(model, api_base_url):
         model_kwargs["tools"] = to_openai_tools(tools, model=model, api_base_url=api_base_url)
     elif response_schema and json_support >= StructuredOutputSupport.SCHEMA:
         # Drop unsupported fields from schema passed to OpenAI APi
@@ -75,7 +76,7 @@ def openai_send_message_to_model(
             model_name=model,
             openai_api_key=api_key,
             api_base_url=api_base_url,
-            deepthought=deepthought,
+            effort=effort,
             model_kwargs=model_kwargs,
             tracer=tracer,
         )
@@ -85,7 +86,7 @@ def openai_send_message_to_model(
             model_name=model,
             openai_api_key=api_key,
             api_base_url=api_base_url,
-            deepthought=deepthought,
+            effort=effort,
             model_kwargs=model_kwargs,
             tracer=tracer,
         )
@@ -95,11 +96,10 @@ async def converse_openai(
     # Query
     messages: List[ChatMessage],
     # Model
-    model: str = "gpt-4.1-mini",
+    model: str = "gpt-6-luna",
     api_key: Optional[str] = None,
     api_base_url: Optional[str] = None,
-    temperature: float = 0.6,
-    deepthought: Optional[bool] = False,
+    effort: Optional[str] = None,
     tracer: dict = {},
 ) -> AsyncGenerator[ResponseWithThought, None]:
     """
@@ -112,10 +112,9 @@ async def converse_openai(
         async for chunk in responses_chat_completion_with_backoff(
             messages=messages,
             model_name=model,
-            temperature=temperature,
             openai_api_key=api_key,
             api_base_url=api_base_url,
-            deepthought=deepthought,
+            effort=effort,
             tracer=tracer,
         ):
             yield chunk
@@ -124,10 +123,9 @@ async def converse_openai(
         async for chunk in chat_completion_with_backoff(
             messages=messages,
             model_name=model,
-            temperature=temperature,
             openai_api_key=api_key,
             api_base_url=api_base_url,
-            deepthought=deepthought,
+            effort=effort,
             tracer=tracer,
         ):
             yield chunk

@@ -5,14 +5,34 @@ import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 ```
 
-By default, most of the instructions for self-hosting Khoj assume a single user, and so the default configuration is to run in anonymous mode. However, if you want to enable authentication, you can do so either with with [Magic Links](#using-magic-links) or [Google OAuth](#using-google-oauth) as shown below. This can be helpful to make Khoj securely accessible to you and your team.
+By default, most of the instructions for self-hosting Khoj assume a single user, and so the default configuration is to run in anonymous mode. However, if you want to enable authentication, you can do so with [Magic Links](#using-magic-links), [Google OAuth](#using-google-oauth) or your own [OpenID Connect provider](#using-openid-connect) as shown below. This can be helpful to make Khoj securely accessible to you and your team.
 
 :::tip[Note]
 Remove the `--anonymous-mode` flag from your khoj start up command or docker-compose file to enable authentication.
 :::
 
+:::info[Secret Key]
+Khoj signs login sessions with a secret key. If `KHOJ_DJANGO_SECRET_KEY` is unset, Khoj auto-generates one and persists it in `~/.khoj/secret_key`.
+If you run multiple Khoj server replicas, set `KHOJ_DJANGO_SECRET_KEY` to the same random value on all of them, e.g. generated with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+:::
+
 ## Using Magic Links
-The most secure way to do this is to integrate with [Resend](https://resend.com).
+You can send magic links via your own [SMTP server](#using-smtp) or via [Resend](https://resend.com).
+
+### Using SMTP
+Set these environment variables to send sign-in and automation emails via your SMTP server:
+
+| Variable | Description |
+|----------|-------------|
+| `EMAIL_HOST` | Hostname of your SMTP server. Required to enable SMTP. |
+| `EMAIL_PORT` | Port of your SMTP server. Defaults to `25`. |
+| `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Credentials to authenticate with your SMTP server. |
+| `EMAIL_USE_TLS` or `EMAIL_USE_SSL` | Set to `true` to connect via STARTTLS (usually port `587`) or implicit TLS (usually port `465`). |
+| `DEFAULT_FROM_EMAIL` | Email address in the `from` field. Defaults to `EMAIL_HOST_USER`. |
+
+SMTP takes precedence over Resend for these emails when `EMAIL_HOST` is set.
+
+### Using Resend
 
 1. Setup your account at https://resend.com
 2. Set an environment variable for `RESEND_API_KEY`. You can get your API key [here](https://resend.com/api-keys).
@@ -72,3 +92,17 @@ To implement this, you'll need to:
 3. Configure these environment variables: `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CLIENT_ID`. You can find these values in the Google cloud console, in the same place where you configured the authorized origins and redirect URIs.
 
 That's it! That should be all you have to do. Now, when you reload Khoj without `--anonymous-mode`, you should be able to use your Google account to sign in.
+
+## Using OpenID Connect
+You can let users sign in with any OpenID Connect (OIDC) provider, like Keycloak, Okta or Auth0.
+
+1. Create an OAuth2/OIDC client application in your identity provider with the redirect URI set to `https://<your-khoj-domain>/auth/redirect/oidc`.
+2. Configure these environment variables:
+
+    | Variable | Description |
+    |----------|-------------|
+    | `GENERIC_OAUTH_ISSUER` | Issuer URL of your provider. Khoj discovers its configuration from `<issuer>/.well-known/openid-configuration`. |
+    | `GENERIC_OAUTH_CLIENT_ID`, `GENERIC_OAUTH_CLIENT_SECRET` | Client credentials of the application you created. |
+    | `GENERIC_OAUTH_PROVIDER_NAME` | Name to show on the sign in button. Defaults to `SSO`. |
+
+Users are signed in to the Khoj account with the same email address. So Khoj only lets users sign in if your provider marks their email address as verified (via the `email_verified` claim).

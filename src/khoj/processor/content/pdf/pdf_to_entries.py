@@ -56,37 +56,34 @@ class PdfToEntries(TextToEntries):
     def extract_pdf_entries(pdf_files) -> Tuple[Dict, List[Entry]]:  # important function
         """Extract entries by page from specified PDF files"""
         file_to_text_map = dict()
-        entries: List[str] = []
-        entry_to_location_map: List[Tuple[str, str]] = []
+        entries: List[Entry] = []
         for pdf_file in pdf_files:
             try:
                 pdf_entries_per_file = PdfToEntries.extract_text(pdf_files[pdf_file])
-                entry_to_location_map += zip(pdf_entries_per_file, [pdf_file] * len(pdf_entries_per_file))
-                entries.extend(pdf_entries_per_file)
+                entries.extend(PdfToEntries.convert_pdf_entries_to_maps(pdf_entries_per_file, pdf_file))
                 file_to_text_map[pdf_file] = pdf_entries_per_file
             except Exception as e:
                 logger.warning(f"Unable to extract entries from file: {pdf_file}")
                 logger.warning(e, exc_info=True)
 
-        return file_to_text_map, PdfToEntries.convert_pdf_entries_to_maps(entries, dict(entry_to_location_map))
+        return file_to_text_map, entries
 
     @staticmethod
-    def convert_pdf_entries_to_maps(parsed_entries: List[str], entry_to_file_map) -> List[Entry]:
-        "Convert each PDF entries into a dictionary"
+    def convert_pdf_entries_to_maps(parsed_entries: List[str], entry_filename: str) -> List[Entry]:
+        "Convert each page of a PDF file into an entry"
         entries = []
-        for parsed_entry in parsed_entries:
-            entry_filename = entry_to_file_map[parsed_entry]
-            # Append base filename to compiled entry for context to model
-            heading = f"{entry_filename}\n"
+        for page_number, parsed_entry in enumerate(parsed_entries, start=1):
+            # Append base filename and page number to compiled entry for context to model
+            heading = f"{entry_filename} (page {page_number})\n"
             compiled_entry = f"{heading}{parsed_entry}"
-            entries.append(
-                Entry(
-                    compiled=compiled_entry,
-                    raw=parsed_entry,
-                    heading=heading,
-                    file=f"{entry_filename}",
-                )
+            entry = Entry(
+                compiled=compiled_entry,
+                raw=parsed_entry,
+                heading=heading,
+                file=entry_filename,
             )
+            entry.uri = f"file://{entry_filename}#page={page_number}"
+            entries.append(entry)
 
         logger.debug(f"Converted {len(parsed_entries)} PDF entries to dictionaries")
 
@@ -96,25 +93,28 @@ class PdfToEntries(TextToEntries):
     def extract_text(pdf_file):
         """Extract text from specified PDF files"""
         pdf_entry_by_pages = []
+        tmpf = None
         try:
-            # Close the temporary file before PyMuPDFLoader reopens it on Windows.
-            tmpf = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
-            try:
-                with tmpf:
-                    tmpf.write(pdf_file)
-                    tmpf.flush()  # Ensure all data is written
+            # Create temp file with .pdf extension. Close it before loading as Windows can't reopen open files
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmpf:
+                tmpf.write(pdf_file)
+                tmpf.flush()  # Ensure all data is written
 
-                # Load the content using PyMuPDFLoader
-                loader = PyMuPDFLoader(tmpf.name)
-                pdf_entries_per_file = loader.load()
+            # Load the content using PyMuPDFLoader
+            loader = PyMuPDFLoader(tmpf.name)
+            pdf_entries_per_file = loader.load()
 
-                # Convert the loaded entries into the desired format
-                pdf_entry_by_pages = [PdfToEntries.clean_text(page.page_content) for page in pdf_entries_per_file]
-            finally:
-                os.unlink(tmpf.name)
+            # Convert the loaded entries into the desired format
+            pdf_entry_by_pages = [PdfToEntries.clean_text(page.page_content) for page in pdf_entries_per_file]
         except Exception as e:
             logger.warning(f"Unable to process file: {pdf_file}. This file will not be indexed.")
             logger.warning(e, exc_info=True)
+        finally:
+            if tmpf is not None:
+                try:
+                    os.unlink(tmpf.name)
+                except OSError:
+                    pass
 
         return pdf_entry_by_pages
 

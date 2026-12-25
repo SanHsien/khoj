@@ -41,7 +41,13 @@ def mail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     resend.Emails = types.SimpleNamespace(send=lambda payload: sent.append(payload) or payload)
     django = types.ModuleType("django")
     django_conf = types.ModuleType("django.conf")
-    django_conf.settings = types.SimpleNamespace(BASE_DIR=str(tmp_path))
+    django_conf.settings = types.SimpleNamespace(BASE_DIR=str(tmp_path), EMAIL_HOST="")
+    django_core = types.ModuleType("django.core")
+    django_mail = types.ModuleType("django.core.mail")
+    django_mail.send_mail = lambda *args, **kwargs: 1
+    django_utils = types.ModuleType("django.utils")
+    django_html = types.ModuleType("django.utils.html")
+    django_html.strip_tags = lambda value: value
     helpers = types.ModuleType("khoj.utils.helpers")
     helpers.is_none_or_empty = lambda value: value is None or value == ""
 
@@ -49,6 +55,10 @@ def mail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         "resend": resend,
         "django": django,
         "django.conf": django_conf,
+        "django.core": django_core,
+        "django.core.mail": django_mail,
+        "django.utils": django_utils,
+        "django.utils.html": django_html,
         "khoj.utils.helpers": helpers,
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
@@ -76,9 +86,7 @@ def test_untrusted_automation_fields_are_still_escaped(mail) -> None:
     """The reason autoescape is on: subject and query are not markup."""
     router, sent = mail
 
-    router.send_task_email(
-        "Ada", "ada@example.com", "<img src=x onerror=alert(1)>", "ok", "<script>alert(1)</script>"
-    )
+    router.send_task_email("Ada", "ada@example.com", "<img src=x onerror=alert(1)>", "ok", "<script>alert(1)</script>")
 
     html = sent[0]["html"]
     assert "<script>alert(1)</script>" not in html
@@ -89,11 +97,7 @@ def test_untrusted_automation_fields_are_still_escaped(mail) -> None:
 def test_feedback_mail_escapes_user_and_model_text(mail) -> None:
     router, sent = mail
 
-    asyncio.run(
-        router.send_query_feedback(
-            "<b>query</b>", "<script>reply</script>", "<i>up</i>", "ada@example.com"
-        )
-    )
+    asyncio.run(router.send_query_feedback("<b>query</b>", "<script>reply</script>", "<i>up</i>", "ada@example.com"))
 
     html = sent[0]["html"]
     assert "<script>reply</script>" not in html
@@ -104,7 +108,7 @@ def test_feedback_mail_escapes_user_and_model_text(mail) -> None:
 UNTRUSTED_RESULT = (
     "Hello <img src=https://x/t.png> <script>alert(1)</script> "
     "<a href=javascript:alert(1)>click</a> "
-    "<a href=\"https://evil.example\">phish</a>"
+    '<a href="https://evil.example">phish</a>'
 )
 
 

@@ -41,7 +41,7 @@ dependencies = [
     "fastapi >= 0.110.0",
     "python-multipart >= 0.0.31",
     "jinja2 == 3.1.6",
-    "openai >= 2.0.0, < 3.0.0",
+    "openai >= 3.74.1, < 4.0.0",
     "tiktoken >= 0.3.2",
     "tenacity >= 9.0.0",
     "magika ~= 0.5.1",
@@ -56,17 +56,18 @@ dependencies = [
     "transformers >= 5.18.0, < 6.0.0",
     "torch == 2.16.0",
     "uvicorn >= 0.31.1",
-    "aiohttp ~= 3.14.1",
+    "aiohttp ~= 3.14.4",
     "langchain-text-splitters==1.1.2",
     "langchain-community == 0.3.31",
     "requests >= 2.33.0",
-    "anyio >= 4.8,< 4.17",
+    "anyio >= 4.14.2, < 5",
     "pymupdf == 2.2",
     "django==5.2.20",
     "django-unfold == 0.42.0",
     "authlib == 1.9.12",
     "itsdangerous == 2.2.0",
     "httpx == 0.29.0",
+    "httpx2 >= 2.12.0, < 3.0.0",
     "pgvector == 0.2.5",
     "psycopg2-binary == 2.9.13",
     "lxml == 6.2.1",
@@ -84,16 +85,16 @@ dependencies = [
     "pytz >= 2024.1,< 2027.0",
     "cron-descriptor == 1.4.5",
     "django_apscheduler == 0.7.0",
-    "anthropic == 0.75.0",
+    "anthropic == 2.23.0",
     "docx2txt == 0.10",
-    "google-genai == 3.11.1",
-    "google-auth >= 2.23.3,< 2.64.0",
+    "google-genai == 3.12.0",
+    "google-auth ~= 2.63.7",
     "pyjson5 == 1.6.9",
     "resend == 1.2.0",
     "email-validator == 2.4.0",
     "e2b-code-interpreter >= 1.0, < 2.12",
-    "mcp >= 1.23.0",
-    "pyasn1>=0.6.3",
+    "mcp >= 1.30.0, < 2",
+    "pyasn1 >= 0.6.5",
 ]
 dynamic = ["version"]
 
@@ -126,10 +127,14 @@ dev = [
     "mypy >= 1.0.1",
     "ruff >= 0.12.0",
     "pre-commit >= 3.0.4",
-    "gitpython >= 3.1.43,< 3.3.0",
+    "gitpython ~= 3.2.1",
     "datasets",
     "pandas",
 ]
+
+[dependency-groups]
+cpu = ["torch"]
+cuda = ["torch"]
 
 [tool.hatch.version]
 source = "vcs"
@@ -179,9 +184,34 @@ known-first-party = ["khoj"]
 
 [tool.uv]
 build-constraint-dependencies = ["setuptools>=61.2,<82"]
+# Plain `uv sync` installs torch from PyPI (CUDA build on Linux x86_64).
+# Pass `--group cpu` for CPU-only torch, e.g. in Docker images and CI
+conflicts = [[{ group = "cpu" }, { group = "cuda" }]]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", group = "cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers"
 markers = [
     "chatquality: Evaluate chatbot capabilities and quality",
 ]
+
+[tool.codespell]
+# Ref: https://github.com/codespell-project/codespell#using-a-config-file
+# Skip Django migrations (frozen historical values that must not be renamed)
+# and tests/data (fixture content — user documents, HTML snapshots, etc.).
+skip = '.git,.gitignore,.gitattributes,*.pdf,*.svg,*.lock,*.css,*.min.*,*/migrations/*,./tests/data,./tests/data/*'
+check-hidden = true
+# Ignore URLs (never "fix" typos inside links) and camelCase identifiers
+# (JS/TS API names like `doubleClick`).
+ignore-regex = 'https?://\S+|\b[a-z]+[A-Z]\w*\b'
+# nd     - ordinal date suffix ("2nd", "3rd") used in date_filter regexes
+# fo     - abbreviation of `file_object` used as loop variable
+# acount - Django async ORM count method (`.acount()`), not "account"
+ignore-words-list = 'nd,fo,acount'

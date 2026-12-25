@@ -176,9 +176,8 @@ def adapter(monkeypatch):
         {
             "GeminiRetryableClientError",
             "SAFETY_SETTINGS",
-            "MAX_OUTPUT_TOKENS_FOR_REASONING_GEMINI",
-            "MAX_OUTPUT_TOKENS_FOR_STANDARD_GEMINI",
-            "MAX_REASONING_TOKENS_GEMINI",
+            "MAX_OUTPUT_TOKENS_GEMINI",
+            "THINKING_LEVELS",
         },
         namespace,
         all_functions=True,
@@ -202,15 +201,15 @@ def test_api_and_vertex_client_construction(adapter):
     vertex.close()
 
 
-@pytest.mark.parametrize("model,deepthought", [("gemini-2.5-flash", True), ("gemini-3-flash-preview", False)])
-def test_sync_completion_uses_actual_sdk(adapter, model, deepthought):
+@pytest.mark.parametrize("model,effort", [("gemini-2.5-flash", None), ("gemini-3-flash-preview", "low")])
+def test_sync_completion_uses_actual_sdk(adapter, model, effort):
     namespace, captured, _ = adapter
     result = namespace["gemini_completion_with_backoff"](
         [ChatMessage(role="user", content="synthetic prompt")],
         "synthetic system",
         model,
         api_key="synthetic-not-a-real-key",
-        deepthought=deepthought,
+        effort=effort,
         tracer={},
     )
     assert result.text == "offline answer" and result.raw_content[0]["text"] == "offline answer"
@@ -220,9 +219,7 @@ def test_sync_completion_uses_actual_sdk(adapter, model, deepthought):
     assert body["systemInstruction"]["parts"][0]["text"] == "synthetic system"
     assert body["generationConfig"]["maxOutputTokens"] == 20000
     assert body["generationConfig"]["thinkingConfig"] == (
-        {"thinking_budget": 512, "include_thoughts": True}
-        if deepthought
-        else {"thinking_level": "LOW", "include_thoughts": True}
+        {"thinking_level": "LOW", "include_thoughts": True} if effort else {"include_thoughts": True}
     )
 
 
@@ -240,7 +237,7 @@ def test_async_stream_uses_actual_sdk(adapter):
                 "synthetic-not-a-real-key",
                 None,
                 tracer={},
-                deepthought=True,
+                effort="high",
             )
         ]
 

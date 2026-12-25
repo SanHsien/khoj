@@ -11,7 +11,7 @@ from enum import Enum
 from io import BytesIO
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, Union
 
-import httpx
+import httpx2
 import PIL.Image
 import pyjson5
 import requests
@@ -75,7 +75,12 @@ model_to_prompt_size = {
     "gpt-5-2025-08-07": 120000,
     "gpt-5-mini-2025-08-07": 120000,
     "gpt-5-nano-2025-08-07": 120000,
+    "gpt-6-luna": 120000,
+    "gpt-6.2-sol": 120000,
+    "gpt-6.3-astra": 60000,
     # Google Models
+    "gemini-4-helium": 120000,
+    "gemini-4-neon": 120000,
     "gemini-3-pro-preview": 120000,
     "gemini-2.5-flash": 120000,
     "gemini-2.5-flash-lite": 120000,
@@ -95,6 +100,9 @@ model_to_prompt_size = {
     "claude-sonnet-4-20250514": 60000,
     "claude-opus-4-0": 60000,
     "claude-opus-4-20250514": 60000,
+    "claude-haiku-5-5": 60000,
+    "claude-sonnet-5-5": 60000,
+    "claude-opus-5-5": 60000,
 }
 model_to_tokenizer: Dict[str, str] = {}
 
@@ -149,7 +157,7 @@ def is_retryable_exception(exception: BaseException) -> bool:
             return True
 
     # Network errors
-    if isinstance(exception, (httpx.TimeoutException, httpx.NetworkError)):
+    if isinstance(exception, (httpx2.TimeoutException, httpx2.NetworkError)):
         return True
 
     # Empty or no response by model over API results in ValueError
@@ -690,7 +698,7 @@ def generate_chatml_messages_with_context(
     chat_history: list[ChatMessageModel] = [],
     system_message: str = None,
     # Model Config
-    model_name="gpt-4o-mini",
+    model_name="gpt-6-luna",
     model_type="",
     max_prompt_size=None,
     tokenizer_name=None,
@@ -705,8 +713,11 @@ def generate_chatml_messages_with_context(
     lookback_turns = max_prompt_size // 750
 
     # Extract Chat History for Context
+    # Walk backwards so the most recent turns are kept when the history is longer than the lookback window.
     chatml_messages: List[ChatMessage] = []
-    for chat in chat_history:
+    max_lookback_turns = 3 * lookback_turns
+    for chat in reversed(chat_history):
+        chat_messages: List[ChatMessage] = []
         message_context = []
         message_attached_files = ""
 
@@ -748,17 +759,13 @@ def generate_chatml_messages_with_context(
 
         if not is_none_or_empty(chat.context):
             references = "\n\n".join(
-                {
-                    f"# URI: {item.uri or item.file}\n## {item.compiled}\n"
-                    for item in chat.context or []
-                    if isinstance(item, dict)
-                }
+                {f"# URI: {item.uri or item.file}\n## {item.compiled}\n" for item in chat.context or []}
             )
             message_context += [{"type": "text", "text": f"{prompts.notes_conversation.format(references=references)}"}]
 
         if not is_none_or_empty(message_context):
             reconstructed_context_message = ChatMessage(content=message_context, role="user")
-            chatml_messages.append(reconstructed_context_message)
+            chat_messages.append(reconstructed_context_message)
 
         # Add generated assets
         if not is_none_or_empty(chat.images) and role == "assistant":
@@ -772,7 +779,7 @@ def generate_chatml_messages_with_context(
             }
 
         if not is_none_or_empty(generated_assets):
-            chatml_messages.append(
+            chat_messages.append(
                 ChatMessage(
                     content=f"{prompts.generated_assets_context.format(generated_assets=yaml_dump(generated_assets))}\n",
                     role="user",
@@ -797,9 +804,11 @@ def generate_chatml_messages_with_context(
             role=role,
             additional_kwargs={"message_type": chat.intent.type if chat.intent else None},
         )
-        chatml_messages.append(reconstructed_message)
+        chat_messages.append(reconstructed_message)
 
-        if len(chatml_messages) >= 3 * lookback_turns:
+        # Prepend older turns so the messages stay in chronological order.
+        chatml_messages = chat_messages + chatml_messages
+        if len(chatml_messages) >= max_lookback_turns:
             break
 
     messages: list[ChatMessage] = []

@@ -11,12 +11,12 @@ import {
     LineVertical,
     PaperPlaneTilt,
     PencilSimple,
+    SignIn,
     Spinner,
 } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import useSWR from "swr";
-import { GoogleSignIn } from "./GoogleSignIn";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import {
     Carousel,
@@ -39,12 +39,20 @@ const fetcher = (url: string) => fetch(url).then((res) => res.json());
 const ALLOWED_OTP_ATTEMPTS = 5;
 
 interface Provider {
-    client_id: string;
-    redirect_uri: string;
+    name: string;
+    login_url: string;
+    client_id?: string;
+    redirect_uri?: string;
 }
 
 interface CredentialsData {
     [provider: string]: Provider;
+}
+
+function redirectToOAuthLogin(loginUrl: string) {
+    const nextUrl =
+        new URLSearchParams(window.location.search).get("next") ?? window.location.pathname;
+    window.location.href = `${loginUrl}?next=${encodeURIComponent(nextUrl)}`;
 }
 
 export default function LoginPrompt(props: LoginPromptProps) {
@@ -52,66 +60,9 @@ export default function LoginPrompt(props: LoginPromptProps) {
 
     const [useEmailSignIn, setUseEmailSignIn] = useState(false);
 
-    useEffect(() => {
-        const google = (window as any).google;
-
-        if (!google) return;
-
-        // Initialize Google Sign In after script loads
-        google.accounts.id.initialize({
-            client_id: data?.google?.client_id,
-            callback: handleGoogleSignIn,
-            auto_select: false,
-            login_uri: data?.google?.redirect_uri,
-        });
-
-        // Render the button
-        google.accounts.id.renderButton(document.getElementById("g_id_signin")!, {
-            theme: "outline",
-            size: "large",
-            width: "100%",
-        });
-    }, [data]);
-
     const handleGoogleSignIn = () => {
-        if (!data?.google?.client_id || !data?.google?.redirect_uri) return;
-
-        // Create full redirect URL using current origin
-        const fullRedirectUri = `${window.location.origin}${data.google.redirect_uri}`;
-
-        const params = new URLSearchParams({
-            client_id: data.google.client_id,
-            redirect_uri: fullRedirectUri,
-            response_type: "code",
-            scope: "email profile openid",
-            state: window.location.pathname,
-            access_type: "offline",
-            prompt: "consent select_account",
-            include_granted_scopes: "true",
-        });
-
-        window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
-    };
-
-    const handleGoogleScriptLoad = () => {
-        const google = (window as any).google;
-
-        if (!data?.google?.client_id || !data?.google?.redirect_uri) return;
-
-        // Initialize Google Sign In after script loads
-        google.accounts.id.initialize({
-            client_id: data?.google?.client_id,
-            callback: handleGoogleSignIn,
-            auto_select: false,
-            login_uri: data?.google?.redirect_uri,
-        });
-
-        // Render the button
-        google.accounts.id.renderButton(document.getElementById("g_id_signin")!, {
-            theme: "outline",
-            size: "large",
-            width: "100%",
-        });
+        if (!data?.google?.login_url) return;
+        redirectToOAuthLogin(data.google.login_url);
     };
 
     if (props.isMobileWidth) {
@@ -123,7 +74,6 @@ export default function LoginPrompt(props: LoginPromptProps) {
                             <EmailSignInContext setUseEmailSignIn={setUseEmailSignIn} />
                         ) : (
                             <MainSignInContext
-                                handleGoogleScriptLoad={handleGoogleScriptLoad}
                                 handleGoogleSignIn={handleGoogleSignIn}
                                 isLoading={isLoading}
                                 data={data}
@@ -150,7 +100,6 @@ export default function LoginPrompt(props: LoginPromptProps) {
                         <EmailSignInContext setUseEmailSignIn={setUseEmailSignIn} />
                     ) : (
                         <MainSignInContext
-                            handleGoogleScriptLoad={handleGoogleScriptLoad}
                             handleGoogleSignIn={handleGoogleSignIn}
                             isLoading={isLoading}
                             data={data}
@@ -181,7 +130,7 @@ function EmailSignInContext({
         const verifyUrl = `/auth/magic?code=${encodeURIComponent(otp)}&email=${encodeURIComponent(email)}`;
 
         if (numFailures >= ALLOWED_OTP_ATTEMPTS) {
-            setOTPError("Too many failed attempts. Please try again tomorrow.");
+            setOTPError("Too many failed attempts. Please request a new code.");
             return;
         }
 
@@ -201,11 +150,8 @@ function EmailSignInContext({
                     setOTPError("Invalid OTP.");
                     setNumFailures(numFailures + 1);
                     if (numFailures + 1 >= ALLOWED_OTP_ATTEMPTS) {
-                        setOTPError("Too many failed attempts. Please try again tomorrow.");
+                        setOTPError("Too many failed attempts. Please request a new code.");
                     }
-                } else if (res.status === 429) {
-                    setOTPError("Too many failed attempts. Please try again tomorrow.");
-                    setNumFailures(ALLOWED_OTP_ATTEMPTS);
                 } else if (res.status === 403) {
                     setOTPError("OTP expired. Please request a new one.");
                 } else {
@@ -228,6 +174,8 @@ function EmailSignInContext({
             .then((res) => {
                 if (res.ok) {
                     setCheckEmail(true);
+                    setNumFailures(0);
+                    setOTPError("");
                     if (checkEmail) {
                         setRecheckEmail(true);
                     }
@@ -360,14 +308,12 @@ function EmailSignInContext({
 }
 
 function MainSignInContext({
-    handleGoogleScriptLoad,
     handleGoogleSignIn,
     isLoading,
     data,
     setUseEmailSignIn,
     isMobileWidth,
 }: {
-    handleGoogleScriptLoad: () => void;
     handleGoogleSignIn: () => void;
     isLoading: boolean;
     data: CredentialsData | undefined;
@@ -444,8 +390,6 @@ function MainSignInContext({
                 </div>
             </div>
             <div className="flex flex-col gap-8 pb-4 text-center align-middle items-center">
-                <GoogleSignIn onLoad={handleGoogleScriptLoad} />
-                {/* <div id="g_id_signin" /> */}
                 <Button
                     variant="outline"
                     className="w-[300px] p-8 flex gap-2 items-center justify-center rounded-lg font-bold"
@@ -496,6 +440,19 @@ function MainSignInContext({
                     )}
                     Continue with Google
                 </Button>
+                {Object.entries(data ?? {})
+                    .filter(([id, provider]) => id !== "google" && provider?.login_url)
+                    .map(([id, provider]) => (
+                        <Button
+                            key={id}
+                            variant="outline"
+                            className="w-[300px] p-8 flex gap-2 items-center justify-center rounded-lg font-bold"
+                            onClick={() => redirectToOAuthLogin(provider.login_url)}
+                        >
+                            <SignIn className="h-6 w-6" />
+                            Continue with {provider.name}
+                        </Button>
+                    ))}
 
                 <Button
                     variant="outline"

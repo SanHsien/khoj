@@ -88,6 +88,9 @@ from khoj.utils.helpers import (
 
 logger = logging.getLogger(__name__)
 
+EMAIL_VERIFICATION_ATTEMPT_SLUG = "magic_link_verification"
+MAX_EMAIL_VERIFICATION_ATTEMPTS = 5
+
 
 LENGTH_OF_FREE_TRIAL = 7  #
 
@@ -202,19 +205,29 @@ async def aset_user_phone_number(user: KhojUser, phone_number: str) -> KhojUser:
     phone_number = phone_number.strip()
     if not phone_number.startswith("+"):
         phone_number = f"+{phone_number}"
-    existing_user_with_phone_number = await aget_user_by_phone_number(phone_number)
-    if existing_user_with_phone_number and existing_user_with_phone_number.id != user.id:
-        if is_none_or_empty(existing_user_with_phone_number.email):
-            # Transfer conversation history to the new user. If they don't have an associated email, they are effectively a new user
-            async for conversation in Conversation.objects.filter(user=existing_user_with_phone_number).aiterator():
-                conversation.user = user
-                await conversation.asave()
+    if (
+        await KhojUser.objects.filter(phone_number=phone_number, verified_phone_number=True)
+        .exclude(id=user.id)
+        .aexists()
+    ):
+        raise HTTPException(status_code=400, detail="Phone number already exists")
 
-            await existing_user_with_phone_number.adelete()
-        else:
-            raise HTTPException(status_code=400, detail="Phone number already exists")
-
+    # Store number as unverified. It is only bound to the user after OTP verification
     user.phone_number = phone_number
+    user.verified_phone_number = False
+    await user.asave()
+    return user
+
+
+@arequire_valid_user
+async def averify_user_phone_number(user: KhojUser) -> KhojUser:
+    """Bind the user's OTP verified phone number to them, merging any phone-only account with that number"""
+    phone_only_users = KhojUser.objects.filter(phone_number=user.phone_number, email="").exclude(id=user.id)
+    # Transfer conversation history from phone-only accounts. They have no other identity to preserve
+    await Conversation.objects.filter(user__in=phone_only_users).aupdate(user=user)
+    await phone_only_users.adelete()
+
+    user.verified_phone_number = True
     await user.asave()
     return user
 
@@ -230,7 +243,7 @@ async def aremove_phone_number(user: KhojUser) -> KhojUser:
 async def acreate_user_by_phone_number(phone_number: str) -> KhojUser:
     if is_none_or_empty(phone_number):
         return None
-    user, _ = await KhojUser.objects.filter(phone_number=phone_number).aupdate_or_create(
+    user, _ = await KhojUser.objects.filter(phone_number=phone_number, email="").aupdate_or_create(
         defaults={"username": phone_number, "phone_number": phone_number}
     )
     await user.asave()
@@ -255,13 +268,34 @@ async def aget_or_create_user_by_email(input_email: str, check_deliverability=Fa
         defaults={"username": email, "email": email}
     )
 
-    # Generate a secure 6-digit numeric code
-    user.email_verification_code = f"{secrets.randbelow(int(1e6)):06}"
-    user.email_verification_code_expiry = datetime.now(tz=timezone.utc) + timedelta(minutes=5)
-    await user.asave()
+    # Reuse unexpired verification code. Else generate a secure 6-digit numeric code valid for 5 minutes
+    now = datetime.now(tz=timezone.utc)
+    if not user.email_verification_code or user.email_verification_code_expiry < now:
+        user.email_verification_code = f"{secrets.randbelow(int(1e6)):06}"
+        user.email_verification_code_expiry = now + timedelta(minutes=5)
+        await RateLimitRecord.objects.filter(identifier=email, slug=EMAIL_VERIFICATION_ATTEMPT_SLUG).adelete()
+        await user.asave()
 
     user_subscription = await Subscription.objects.filter(user=user).afirst()
     if not user_subscription:
+        await Subscription.objects.acreate(user=user, type=Subscription.Type.STANDARD)
+
+    return user, is_new
+
+
+async def aget_or_create_verified_user_by_email(input_email: str) -> tuple[Optional[KhojUser], bool]:
+    "Get or create user by email address verified by a trusted identity provider"
+    email, is_valid_email = normalize_email(input_email)
+    if not is_valid_email:
+        logger.error(f"Account creation failed. Invalid email address: {email}")
+        return None, False
+
+    user, is_new = await KhojUser.objects.aget_or_create(email=email, defaults={"username": email})
+    if not user.verified_email:
+        user.verified_email = True
+        await user.asave()
+
+    if not await Subscription.objects.filter(user=user).aexists():
         await Subscription.objects.acreate(user=user, type=Subscription.Type.STANDARD)
 
     return user, is_new
@@ -271,9 +305,22 @@ async def aget_user_validated_by_email_verification_code(code: str, email: str) 
     # Normalize the email address
     normalized_email, _ = normalize_email(email)
 
+    # Record attempt before checking code, so concurrent attempts are counted too.
+    # Attempts are cleared on success, so only failed attempts against the current code remain.
+    attempts = RateLimitRecord.objects.filter(identifier=normalized_email, slug=EMAIL_VERIFICATION_ATTEMPT_SLUG)
+    await RateLimitRecord.objects.acreate(identifier=normalized_email, slug=EMAIL_VERIFICATION_ATTEMPT_SLUG)
+    failed_attempts = await attempts.acount()
+
     # Check if verification code exists for the user
-    user = await KhojUser.objects.filter(email_verification_code=code, email=normalized_email).afirst()
+    user = None
+    if failed_attempts <= MAX_EMAIL_VERIFICATION_ATTEMPTS:
+        user = await KhojUser.objects.filter(email_verification_code=code, email=normalized_email).afirst()
     if not user:
+        # Invalidate the current code after too many failed attempts
+        if failed_attempts >= MAX_EMAIL_VERIFICATION_ATTEMPTS:
+            await KhojUser.objects.filter(email=normalized_email).aupdate(
+                email_verification_code=None, email_verification_code_expiry=None
+            )
         return None, False
 
     # Check if the code has expired
@@ -283,6 +330,7 @@ async def aget_user_validated_by_email_verification_code(code: str, email: str) 
     user.email_verification_code = None
     user.verified_email = True
     await user.asave()
+    await attempts.adelete()
 
     return user, False
 
@@ -471,20 +519,13 @@ async def get_user_by_token(token: dict) -> KhojUser:
 async def aget_user_by_phone_number(phone_number: str) -> KhojUser:
     if is_none_or_empty(phone_number):
         return None
-    matched_user = await KhojUser.objects.filter(phone_number=phone_number).prefetch_related("subscription").afirst()
-
-    if not matched_user:
-        return None
-
-    # If the user with this phone number does not have an email account with Khoj, return the user
-    if is_none_or_empty(matched_user.email):
-        return matched_user
-
-    # If the user has an email account with Khoj and a verified number, return the user
-    if matched_user.verified_phone_number:
-        return matched_user
-
-    return None
+    # Match phone-only users or users who verified this number via OTP. Ignore users with a pending number
+    return (
+        await KhojUser.objects.filter(phone_number=phone_number)
+        .filter(Q(email="") | Q(verified_phone_number=True))
+        .prefetch_related("subscription")
+        .afirst()
+    )
 
 
 async def retrieve_user(session_id: str) -> KhojUser:
@@ -573,7 +614,7 @@ async def aget_default_search_model() -> SearchModelConfig:
 
     if default_search_model:
         return default_search_model
-    elif await SearchModelConfig.objects.count() == 0:
+    elif await SearchModelConfig.objects.acount() == 0:
         await SearchModelConfig.objects.acreate()
     return await SearchModelConfig.objects.afirst()
 
@@ -734,8 +775,11 @@ class AgentAdapters:
     @staticmethod
     def get_all_accessible_agents(user: KhojUser = None):
         public_query = Q(privacy_level=Agent.PrivacyLevel.PUBLIC)
-        # TODO Update this to allow any public agent that's officially approved once that experience is launched
-        public_query &= Q(managed_by_admin=True)
+        if state.billing_enabled:
+            # TODO Update this to allow any public agent that's officially approved once that experience is launched
+            public_query &= Q(managed_by_admin=True)
+        else:
+            public_query &= Q(is_hidden=False)
 
         user_query = Q(creator=user)
         user_query &= Q(is_hidden=False)
@@ -758,16 +802,11 @@ class AgentAdapters:
         return await sync_to_async(list)(agents)
 
     @staticmethod
-    async def ais_agent_accessible(agent: Agent, user: KhojUser) -> bool:
-        agent = await Agent.objects.select_related("creator").aget(pk=agent.pk)
-
-        if agent.privacy_level == Agent.PrivacyLevel.PUBLIC:
-            return True
-        if agent.creator == user:
-            return True
-        if agent.privacy_level == Agent.PrivacyLevel.PROTECTED:
-            return True
-        return False
+    def is_agent_accessible(agent: Agent, user: KhojUser) -> bool:
+        return (
+            agent.privacy_level in [Agent.PrivacyLevel.PUBLIC, Agent.PrivacyLevel.PROTECTED]
+            or agent.creator_id == user.id
+        )
 
     @staticmethod
     async def aget_conversation_agent_by_id(agent_id: int):
@@ -875,11 +914,16 @@ class AgentAdapters:
             }
         )
 
-        FileObject.objects.filter(agent=agent).delete()
-        Entry.objects.filter(agent=agent).delete()
+        reference_files_qs = FileObject.objects.filter(file_name__in=files, user=agent.creator, agent=None)
+        reference_entries_qs = Entry.objects.filter(file_path__in=files, user=agent.creator, agent=None)
+
+        # Keep the agent's copy of selected files that are no longer in the creator's knowledge base
+        keep_file_objects_for = set(files) - set(reference_files_qs.values_list("file_name", flat=True))
+        keep_entries_for = set(files) - set(reference_entries_qs.values_list("file_path", flat=True))
+        FileObject.objects.filter(agent=agent).exclude(file_name__in=keep_file_objects_for).delete()
+        Entry.objects.filter(agent=agent).exclude(file_path__in=keep_entries_for).delete()
 
         new_file_objects = []
-        reference_files_qs = FileObject.objects.filter(file_name__in=files, user=agent.creator, agent=None)
         for ref_file in reference_files_qs:
             new_file_objects.append(FileObject(file_name=ref_file.file_name, agent=agent, raw_text=ref_file.raw_text))
 
@@ -887,7 +931,6 @@ class AgentAdapters:
             FileObject.objects.bulk_create(new_file_objects, batch_size=100)
 
         entries_to_create = []
-        reference_entries_qs = Entry.objects.filter(file_path__in=files, user=agent.creator, agent=None)
         for entry in reference_entries_qs:
             entries_to_create.append(
                 Entry(
@@ -1198,7 +1241,7 @@ class ConversationAdapters:
         subscribed = is_user_subscribed(user)
         config = UserConversationConfig.objects.filter(user=user).first()
         if subscribed:
-            # Subscibed users can use any available chat model
+            # Subscribed users can use any available chat model
             if config and config.setting:
                 return config.setting
             # Fallback to the default advanced chat model
@@ -1219,7 +1262,7 @@ class ConversationAdapters:
             .afirst()
         )
         if subscribed:
-            # Subscibed users can use any available chat model
+            # Subscribed users can use any available chat model
             if config and config.setting:
                 return config.setting
             # Fallback to the default advanced chat model
@@ -1341,6 +1384,9 @@ class ConversationAdapters:
                 # Else if advanced model is available
                 elif server_chat_settings.chat_advanced:
                     return server_chat_settings.chat_advanced
+                # Else if default model is available
+                elif server_chat_settings.chat_default:
+                    return server_chat_settings.chat_default
             else:
                 # If fast is requested and fast free model is available
                 if server_chat_settings.think_free_fast and fast:
@@ -1554,13 +1600,14 @@ class ConversationAdapters:
         scrubbed_title = public_conversation.title if public_conversation.title else public_conversation.slug
         if scrubbed_title:
             scrubbed_title = scrubbed_title.replace("-", " ")
+        agent = public_conversation.agent
         return Conversation.objects.create(
             user=user,
             conversation_log=public_conversation.conversation_log,
             client=client_app,
             slug=scrubbed_title,
             title=public_conversation.title,
-            agent=public_conversation.agent,
+            agent=agent if agent and AgentAdapters.is_agent_accessible(agent, user) else None,
         )
 
     @staticmethod
@@ -2118,15 +2165,14 @@ class EntryAdapters:
 
         if len(file_filters) > 0:
             for term in file_filters:
-                if term.startswith("-"):
-                    # Convert the glob term to a regex pattern
-                    regex_term = re.escape(term[1:]).replace(r"\*", ".*").replace(r"\?", ".")
-                    # Exclude all files that match the regex term
+                exclude = term.startswith("-")
+                glob_term = term[1:] if exclude else term
+                # Convert the glob term to a regex matching the whole file name or path, not a substring of it
+                regex_term = re.escape(glob_term).replace(r"\*", ".*").replace(r"\?", ".")
+                regex_term = rf"(^|[/\\]){regex_term}$"
+                if exclude:
                     q_file_filter_terms &= ~Q(file_path__regex=regex_term)
                 else:
-                    # Convert the glob term to a regex pattern
-                    regex_term = re.escape(term).replace(r"\*", ".*").replace(r"\?", ".")
-                    # Include any files that match the regex term
                     q_file_filter_terms |= Q(file_path__regex=regex_term)
 
             q_filter_terms &= q_file_filter_terms
@@ -2138,9 +2184,9 @@ class EntryAdapters:
                 formatted_min_date = date.fromtimestamp(min_date).strftime("%Y-%m-%d")
                 q_filter_terms &= Q(embeddings_dates__date__gte=formatted_min_date)
             if max_date is not None:
-                # Convert the max_date timestamp to yyyy-mm-dd format
+                # max_date is an exclusive upper bound (start of the next day/boundary day)
                 formatted_max_date = date.fromtimestamp(max_date).strftime("%Y-%m-%d")
-                q_filter_terms &= Q(embeddings_dates__date__lte=formatted_max_date)
+                q_filter_terms &= Q(embeddings_dates__date__lt=formatted_max_date)
 
         relevant_entries = Entry.objects.filter(owner_filter).filter(q_filter_terms)
         if file_type_filter:
@@ -2327,6 +2373,21 @@ class UserMemoryAdapters:
             )
 
         return memory_instance
+
+    @staticmethod
+    @arequire_valid_user
+    async def aupdate_memory(user: KhojUser, memory: UserMemory, raw: str) -> UserMemory:
+        """
+        Update an existing memory's content and embedding while preserving its id, agent scope and creation time.
+        """
+        embeddings_model = state.embeddings_model
+        model = await aget_default_search_model()
+        embeddings = await sync_to_async(embeddings_model[model.name].embed_query)(raw)
+        memory.raw = clean_text_for_db(raw)
+        memory.embeddings = embeddings
+        memory.search_model = model
+        await memory.asave()
+        return memory
 
     @staticmethod
     @require_valid_user

@@ -23,7 +23,7 @@ def anthropic_send_message_to_model(
     response_type="text",
     response_schema=None,
     tools=None,
-    deepthought=False,
+    effort=None,
     tracer={},
 ):
     """
@@ -36,10 +36,9 @@ def anthropic_send_message_to_model(
         model_name=model,
         api_key=api_key,
         api_base_url=api_base_url,
-        response_type=response_type,
         response_schema=response_schema,
         tools=tools,
-        deepthought=deepthought,
+        effort=effort,
         tracer=tracer,
     )
 
@@ -48,10 +47,10 @@ async def converse_anthropic(
     # Query
     messages: List[ChatMessage],
     # Model
-    model: Optional[str] = "claude-3-7-sonnet-latest",
+    model: Optional[str] = "claude-sonnet-5-5",
     api_key: Optional[str] = None,
     api_base_url: Optional[str] = None,
-    deepthought: Optional[bool] = False,
+    effort: Optional[str] = None,
     tracer: dict = {},
 ) -> AsyncGenerator[ResponseWithThought, None]:
     """
@@ -63,10 +62,9 @@ async def converse_anthropic(
     async for chunk in anthropic_chat_completion_with_backoff(
         messages=messages,
         model_name=model,
-        temperature=0.2,
         api_key=api_key,
         api_base_url=api_base_url,
-        deepthought=deepthought,
+        effort=effort,
         tracer=tracer,
     ):
         yield chunk

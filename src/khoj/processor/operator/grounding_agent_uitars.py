@@ -715,7 +715,6 @@ class GroundingAgentUitars:
             elif action_type in ["click", "left_single", "left_double", "right_single", "hover"]:
                 # Parsing mouse click actions
                 start_box = action_inputs.get("start_box")
-                start_box = str(start_box)
                 if start_box:
                     start_box = ast.literal_eval(start_box)
                     if len(start_box) == 4:
@@ -913,7 +912,6 @@ class GroundingAgentUitars:
             elif action_type in ["click", "left_single", "left_double", "right_single", "hover"]:
                 # Parsing mouse click actions
                 start_box = action_inputs.get("start_box")
-                start_box = str(start_box)
                 if start_box:
                     start_box = ast.literal_eval(start_box)
                     if len(start_box) == 4:

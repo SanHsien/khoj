@@ -24,7 +24,7 @@ def gemini_send_message_to_model(
     response_schema=None,
     tools=None,
     model_kwargs=None,
-    deepthought=False,
+    effort=None,
     tracer={},
 ):
     """
@@ -48,7 +48,7 @@ def gemini_send_message_to_model(
         api_key=api_key,
         api_base_url=api_base_url,
         model_kwargs=model_kwargs,
-        deepthought=deepthought,
+        effort=effort,
         tracer=tracer,
     )
 
@@ -57,11 +57,10 @@ async def converse_gemini(
     # Query
     messages: List[ChatMessage],
     # Model
-    model: Optional[str] = "gemini-2.5-flash",
+    model: Optional[str] = "gemini-4-helium",
     api_key: Optional[str] = None,
     api_base_url: Optional[str] = None,
-    temperature: float = 1.0,
-    deepthought: Optional[bool] = False,
+    effort: Optional[str] = None,
     tracer={},
 ) -> AsyncGenerator[ResponseWithThought, None]:
     """
@@ -73,10 +72,9 @@ async def converse_gemini(
     async for chunk in gemini_chat_completion_with_backoff(
         messages=messages,
         model_name=model,
-        temperature=temperature,
         api_key=api_key,
         api_base_url=api_base_url,
-        deepthought=deepthought,
+        effort=effort,
         tracer=tracer,
     ):
         yield chunk

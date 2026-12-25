@@ -10,6 +10,8 @@ from functools import partial
 from typing import Any, Dict, List, Optional
 from urllib.parse import unquote
 
+from django.conf import settings
+from django.http.request import split_domain_port, validate_host
 from fastapi import (
     APIRouter,
     Depends,
@@ -652,12 +654,12 @@ async def generate_chat_title(
     user: KhojUser = request.user.object
     conversation = await ConversationAdapters.aget_conversation_by_user(user=user, conversation_id=conversation_id)
 
+    if not conversation:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
     # Conversation.title is explicitly set by the user. Do not override.
     if conversation.title:
         return {"status": "ok", "title": conversation.title}
-
-    if not conversation:
-        raise HTTPException(status_code=404, detail="Conversation not found")
 
     new_title = await acreate_title_from_history(request.user.object, conversation=conversation)
     conversation.slug = clean_text_for_db(new_title[:200])
@@ -872,12 +874,11 @@ async def event_generator(
 
             if event_type == ChatEvent.MESSAGE:
                 yield data
-            # Fork adjustment, not in upstream PR #1445: with stream=False, also send the terminal events.
-            # Upstream's condition is always true (fixed here by #1443), so it always sent them. See docs/DECISIONS.md.
-            elif (
-                event_type
-                in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_RESPONSE, ChatEvent.END_RESPONSE)
-                or stream
+            elif stream or event_type in (
+                ChatEvent.REFERENCES,
+                ChatEvent.METADATA,
+                ChatEvent.USAGE,
+                ChatEvent.GENERATED_ASSETS,
             ):
                 yield json.dumps({"type": event_type.value, "data": data}, ensure_ascii=False)
         except Exception as e:
@@ -969,6 +970,11 @@ async def event_generator(
 
     async for event in send_event(ChatEvent.METADATA, {"conversationId": conversation_id, "turnId": turn_id}):
         yield event
+
+    # Fallback to default agent if user cannot access the conversation agent
+    if conversation.agent and not AgentAdapters.is_agent_accessible(conversation.agent, user):
+        logger.warning(f"Agent {conversation.agent.slug} is not accessible by user {user}. Using default agent.")
+        conversation.agent = None
 
     agent: Agent | None = None
     default_agent = await AgentAdapters.aget_default_agent()
@@ -1526,15 +1532,26 @@ async def event_generator(
     await cancel_disconnect_monitor()
 
 
+def is_allowed_websocket_origin(websocket: WebSocket) -> bool:
+    """Allow origins on the configured Khoj domains, or on the requested host in anonymous mode."""
+    origin = websocket.headers.get("origin")
+    origin_host, _ = split_domain_port(URL(origin).netloc) if origin else ("", "")
+    if not origin_host:
+        return False
+    if validate_host(origin_host, [*settings.ALLOWED_HOSTS, f".{settings.KHOJ_DOMAIN}"]):
+        return True
+    # Single-user servers can be reached at any address, e.g. a LAN IP, so trust same-host origins
+    request_host, _ = split_domain_port(websocket.headers.get("host", ""))
+    return state.anonymous_mode and origin_host == request_host
+
+
 @api_chat.websocket("/ws")
 @requires(["authenticated"])
 async def chat_ws(
     websocket: WebSocket,
     common: CommonQueryParams,
 ):
-    # Validate WebSocket Origin
-    origin = websocket.headers.get("origin")
-    if not origin or URL(origin).hostname not in ALLOWED_HOSTS:
+    if not is_allowed_websocket_origin(websocket):
         await websocket.close(code=1008, reason="Origin not allowed")
         return
 
@@ -1726,8 +1743,7 @@ async def process_chat_request(
                             # Check if there's still content to flush
                             thought_chunks = "".join([chunk async for chunk in flush_thought_buffer()])
                             if thought_chunks:
-                                thought_event = "".join([chunk async for chunk in flush_thought_buffer()])
-                                await websocket.send_text(thought_event)
+                                await websocket.send_text(thought_chunks)
                                 await websocket.send_text(ChatEvent.END_EVENT.value)
 
                         # Flush buffer if no new thoughts arrive within debounce interval

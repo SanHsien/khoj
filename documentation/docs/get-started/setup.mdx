@@ -42,13 +42,13 @@ Restart your Khoj server after the first run to ensure all settings are applied 
            wget https://raw.githubusercontent.com/khoj-ai/khoj/master/docker-compose.yml
            ```
         2. Configure the environment variables in the `docker-compose.yml`
-           - Set `KHOJ_ADMIN_PASSWORD`, `KHOJ_DJANGO_SECRET_KEY` (and optionally the `KHOJ_ADMIN_EMAIL`) to something secure. This allows you to customize Khoj later via the admin panel.
+           - Set `KHOJ_ADMIN_PASSWORD` (and optionally the `KHOJ_ADMIN_EMAIL`) to something secure. This allows you to customize Khoj later via the admin panel.
            - Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` to your API key if you want to use OpenAI, Anthropic or Gemini commercial chat models respectively.
            - Uncomment `OPENAI_BASE_URL` to use [Ollama](/advanced/ollama?type=first-run&server=docker#setup) running on your host machine. Or set it to the URL of your OpenAI compatible API like vLLM or [LMStudio](/advanced/lmstudio).
         3. Start Khoj by running the following command in the same directory as your docker-compose.yml file.
            ```shell
            cd ~/.khoj
-           docker-compose up
+           docker compose up
            ```
       </TabItem>
       <TabItem value="windows" label="Windows">
@@ -68,14 +68,14 @@ Restart your Khoj server after the first run to ensure all settings are applied 
          wget https://raw.githubusercontent.com/khoj-ai/khoj/master/docker-compose.yml
          ```
       2. Configure the environment variables in the `docker-compose.yml`
-         - Set `KHOJ_ADMIN_PASSWORD`, `KHOJ_DJANGO_SECRET_KEY` (and optionally the `KHOJ_ADMIN_EMAIL`) to something secure. This allows you to customize Khoj later via the admin panel.
+         - Set `KHOJ_ADMIN_PASSWORD` (and optionally the `KHOJ_ADMIN_EMAIL`) to something secure. This allows you to customize Khoj later via the admin panel.
          - Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` to your API key if you want to use OpenAI, Anthropic or Gemini commercial chat models respectively.
          - Uncomment `OPENAI_BASE_URL` to use [Ollama](/advanced/ollama) running on your host machine. Or set it to the URL of your OpenAI compatible API like vLLM or [LMStudio](/advanced/lmstudio).
       3. Start Khoj by running the following command in the same directory as your docker-compose.yml file.
          ```shell
          # Windows users should use their WSL2 terminal to run these commands
          cd ~/.khoj
-         docker-compose up
+         docker compose up
          ```
       </TabItem>
       <TabItem value="linux" label="Linux">
@@ -90,18 +90,23 @@ Restart your Khoj server after the first run to ensure all settings are applied 
            wget https://raw.githubusercontent.com/khoj-ai/khoj/master/docker-compose.yml
            ```
         2. Configure the environment variables in the `docker-compose.yml`
-           - Set `KHOJ_ADMIN_PASSWORD`, `KHOJ_DJANGO_SECRET_KEY` (and optionally the `KHOJ_ADMIN_EMAIL`) to something secure. This allows you to customize Khoj later via the admin panel.
+           - Set `KHOJ_ADMIN_PASSWORD` (and optionally the `KHOJ_ADMIN_EMAIL`) to something secure. This allows you to customize Khoj later via the admin panel.
            - Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` to your API key if you want to use OpenAI, Anthropic or Gemini commercial chat models respectively.
            - Uncomment `OPENAI_BASE_URL` to use [Ollama](/advanced/ollama) running on your host machine. Or set it to the URL of your OpenAI compatible API like vLLM or [LMStudio](/advanced/lmstudio).
         3. Start Khoj by running the following command in the same directory as your docker-compose.yml file.
            ```shell
            cd ~/.khoj
-           docker-compose up
+           docker compose up
            ```
       </TabItem>
     </Tabs>
 
 
+
+:::info[Secret Key]
+Khoj auto-generates a secret key to sign login sessions and persists it in `~/.khoj/secret_key` on first run.
+If you run multiple Khoj server replicas, set the `KHOJ_DJANGO_SECRET_KEY` environment variable to the same random value on all of them.
+:::
 
 :::info[Remote Access]
 By default Khoj is only accessible on the machine it is running. To access Khoj from a remote machine see [Remote Access Docs](/advanced/remote).
@@ -112,8 +117,14 @@ Your setup is complete once you see `🌖 Khoj is ready to engage` in the server
   <TabItem value="pip" label="Pip">
 
 <h3>1. Install Khoj Server</h3>
-- Make sure [python](https://realpython.com/installing-python/) and [pip](https://pip.pypa.io/en/stable/installation/) are installed on your machine
-- Check [llama-cpp-python setup](https://github.com/abetlen/llama-cpp-python?tab=readme-ov-file#supported-backends) if you hit any llama-cpp issues with the installation
+- Install [Python](https://realpython.com/installing-python/) 3.11.5+ or 3.12 and [pip](https://pip.pypa.io/en/stable/installation/). Check `python --version` (`py --version` on Windows) before installing Khoj.
+
+If your default Python is older than 3.11.5, as on Debian 12, or 3.13 or newer, as on Debian 13, use a virtual environment with Python 3.12. On Linux or macOS, you can create and activate one with [uv](https://docs.astral.sh/uv/getting-started/installation/):
+
+```shell
+uv venv --python 3.12 --seed .venv
+source .venv/bin/activate
+```
 
 Run the following command in your terminal to install the Khoj server.
 
@@ -259,9 +270,9 @@ Using Ollama? See the [Ollama Integration](/advanced/ollama) section for more cu
    - (Optional) Set the API base URL. It is only relevant if you're using another OpenAI-compatible proxy server like [Ollama](/advanced/ollama) or [LMStudio](/advanced/lmstudio).<br />
 ![example configuration for ai model api](/img/example_openai_processor_config.png)
 2. Create a new [chat model](http://localhost:42110/server/admin/database/chatmodel/add)
-    - Set the `chat-model` field to an [OpenAI chat model](https://platform.openai.com/docs/models). Example: `gpt-4o`.
+    - Set the `chat-model` field to an [OpenAI chat model](https://platform.openai.com/docs/models). Example: `gpt-6.2-sol`.
     - Make sure to set the `model-type` field to `OpenAI`.
-    - If your model supports vision, set the `vision enabled` field to `true`. This is currently only supported for OpenAI models with vision capabilities.
+    - If your model supports vision, set the `vision enabled` field to `true`.
     - The `tokenizer` and `max-prompt-size` fields are optional. Set them only if you're sure of the tokenizer or token limit for the model you're using. Contact us if you're unsure what to do here.<br />
 ![example configuration for chat model options](/img/example_chatmodel_option.png)
   </TabItem>
@@ -270,7 +281,7 @@ Using Ollama? See the [Ollama Integration](/advanced/ollama) section for more cu
    - Add your [Anthropic API key](https://console.anthropic.com/account/keys)
    - Give the configuration a friendly name like `Anthropic`. Do not configure the API base url.
 2. Create a new [chat model](http://localhost:42110/server/admin/database/chatmodel/add)
-    - Set the `chat-model` field to an [Anthropic chat model](https://docs.anthropic.com/en/docs/about-claude/models#model-names). Example: `claude-3-5-sonnet-20240620`.
+    - Set the `chat-model` field to an [Anthropic chat model](https://docs.anthropic.com/en/docs/about-claude/models#model-names). Example: `claude-sonnet-5-5`.
     - Set the `model-type` field to `Anthropic`.
     - Set the `ai model api` field to the Anthropic AI Model API you created in step 1.
   </TabItem>
@@ -279,7 +290,7 @@ Using Ollama? See the [Ollama Integration](/advanced/ollama) section for more cu
    - Add your [Gemini API key](https://aistudio.google.com/app/apikey)
    - Give the configuration a friendly name like `Gemini`. Do not configure the API base url.
 2. Create a new [chat model](http://localhost:42110/server/admin/database/chatmodel/add)
-    - Set the `chat-model` field to a [Google Gemini chat model](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/models#gemini-models). Example: `gemini-2.5-flash`.
+    - Set the `chat-model` field to a [Google Gemini chat model](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/models#gemini-models). Example: `gemini-4-helium`.
     - Set the `model-type` field to `Google`.
     - Set the `ai model api` field to the Gemini AI Model API you created in step 1.
 
@@ -310,7 +321,7 @@ Khoj uses these chat model for all intermediate steps like intent detection, web
 
 :::info[Chat Model Fields]
  - The `tokenizer` and `max-prompt-size` fields are optional. Set them only if you're sure of the tokenizer or token limit for the model you're using. This improves context stuffing. Contact us if you're unsure what to do here.
- - Only tick the `vision enabled` field for OpenAI models with vision capabilities like gpt-4o. Vision capabilities in other chat models is not currently utilized.
+ - Only tick the `vision enabled` field for chat models with vision capabilities like `gpt-6.2-sol`, `claude-sonnet-5-5` or `gemini-4-helium`.
 :::
 
 ### Sync your Knowledge
@@ -359,7 +370,7 @@ Set the host URL on your clients settings page to your Khoj server URL. By defau
       ```shell
       # Windows users should use their WSL2 terminal to run these commands
       cd ~/.khoj  # assuming your khoj docker-compose.yml file is here
-      docker-compose up --build
+      docker compose up --build
       ```
     </TabItem>
   </Tabs>
@@ -397,7 +408,7 @@ Set the host URL on your clients settings page to your Khoj server URL. By defau
     This will remove the server containers, networks, images and volumes.
 
     ```shell
-    docker-compose down --volumes
+    docker compose down --volumes
     ```
     </TabItem>
   </Tabs>

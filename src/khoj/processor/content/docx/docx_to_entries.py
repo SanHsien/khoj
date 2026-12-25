@@ -1,6 +1,8 @@
+import io
 import logging
 import os
 import tempfile
+import zipfile
 from typing import Dict, List, Tuple
 
 from langchain_community.document_loaders import Docx2txtLoader
@@ -12,6 +14,9 @@ from khoj.utils.helpers import timer
 from khoj.utils.rawconfig import Entry
 
 logger = logging.getLogger(__name__)
+
+# Max total uncompressed size of DOCX archive entries to extract text from
+MAX_DOCX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
 
 
 class DocxToEntries(TextToEntries):
@@ -65,14 +70,15 @@ class DocxToEntries(TextToEntries):
             except Exception as e:
                 logger.warning(f"Unable to extract entries from file: {docx_file}")
                 logger.warning(e, exc_info=True)
-        return file_to_text_map, DocxToEntries.convert_docx_entries_to_maps(entries, dict(entry_to_location_map))
+        return file_to_text_map, DocxToEntries.convert_docx_entries_to_maps(entries, entry_to_location_map)
 
     @staticmethod
     def convert_docx_entries_to_maps(parsed_entries: List[str], entry_to_file_map) -> List[Entry]:
         """Convert each DOCX entry into a dictionary"""
         entries = []
-        for parsed_entry in parsed_entries:
-            entry_filename = entry_to_file_map[parsed_entry]
+        if isinstance(entry_to_file_map, dict):
+            entry_to_file_map = list(entry_to_file_map.items())
+        for parsed_entry, (_, entry_filename) in zip(parsed_entries, entry_to_file_map, strict=True):
             # Append base filename to compiled entry for context to model
             heading = f"{entry_filename}\n"
             compiled_entry = f"{heading}{parsed_entry}"
@@ -92,25 +98,37 @@ class DocxToEntries(TextToEntries):
     @staticmethod
     def extract_text(docx_file):
         """Extract text from specified DOCX file"""
+        docx_entry_by_pages = []
+        tmp = None
         try:
-            docx_entry_by_pages = []
-            # Close the temporary file before Docx2txtLoader reopens it on Windows.
-            tmp = tempfile.NamedTemporaryFile(suffix=".docx", delete=False)
-            try:
-                with tmp:
-                    tmp.write(docx_file)
-                    tmp.flush()  # Ensure all data is written
+            # Check size before extraction. Zip reads are capped at the declared uncompressed size of each entry
+            with zipfile.ZipFile(io.BytesIO(docx_file)) as docx_zip:
+                uncompressed_size = sum(entry.file_size for entry in docx_zip.infolist())
+            if uncompressed_size > MAX_DOCX_UNCOMPRESSED_BYTES:
+                logger.warning(
+                    f"Skip DOCX with uncompressed size {uncompressed_size} > {MAX_DOCX_UNCOMPRESSED_BYTES} bytes"
+                )
+                return []
 
-                # Load the content using Docx2txtLoader
-                loader = Docx2txtLoader(tmp.name)
-                docx_entries_per_file = loader.load()
+            # Create temp file with .docx extension. Close it before loading as Windows can't reopen open files
+            with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
+                tmp.write(docx_file)
+                tmp.flush()  # Ensure all data is written
 
-                # Convert the loaded entries into the desired format
-                docx_entry_by_pages = [page.page_content for page in docx_entries_per_file]
-            finally:
-                os.unlink(tmp.name)
+            # Load the content using Docx2txtLoader
+            loader = Docx2txtLoader(tmp.name)
+            docx_entries_per_file = loader.load()
+
+            # Convert the loaded entries into the desired format
+            docx_entry_by_pages = [page.page_content for page in docx_entries_per_file]
         except Exception as e:
             logger.warning(f"Unable to extract text from file: {docx_file}")
             logger.warning(e, exc_info=True)
+        finally:
+            if tmp is not None:
+                try:
+                    os.unlink(tmp.name)
+                except OSError:
+                    pass
 
         return docx_entry_by_pages

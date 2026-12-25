@@ -719,3 +719,38 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 - 桌面版 `semver` 7.7.4 → 7.8.6（GHSA-rfgr-cjwv-66j6）；文件站 `postcss-selector-parser` 升到 7.1.8 以上（GHSA-67xj-gfww-g738），`yarn build` 通過。
 - 文件站的 `css-what`、`domutils`：由 `css-select` 4／5 帶入，修正版跨主版本，等 Docusaurus 的相依更新。
 - `pillow`（GHSA-rr9w-vmjp-9cg9）：沒有修正版，只影響 `ImageMath`，本 repo 沒有使用。`orjson` 維持延後，理由見前文。
+
+## 2026-12-25：同步上游 87 個提交（Khoj 2.0.0）
+
+以三方合併套用 `ae229ca..df727c9`。PR 水位 #1477 → #1564，issue 水位 #1474 → #1550。
+
+**與上游不同的地方**
+
+- **舊款 Claude 不送思考參數**：上游 2.0 對所有 Claude 模型都送 `thinking: adaptive` 與 `effort`，但 4.5 以前的型號會因此回 400。本線仍保留這些型號的價格，所以 `anthropic/utils.py` 的 `supports_adaptive_thinking` 會讓它們兩個參數都不送。舊的 `budget_tokens`、`temperature`、assistant prefill 處理已隨上游移除。
+- **保留的 fork overlay**：README／CONTRIBUTING／Issue 範本、發佈閘門、Compose 硬化、寄信 autoescape、Host 標頭檢查、日誌注入防護、桌面版的相依覆寫、正確的模型價格。
+- **沒有帶入**：上游新增的 `pr-gate.yml`、`auto-triage.yml`、`codespell.yml`，只服務上游自己的 Issue／PR 流程。
+- **產品測試改在 GitHub 上跑**：上游的 `test.yml` 只在上游 repo 執行，本線的 CI 只測 `tools/`。新增 `product-tests.yml`，推到 `verify/**` 分支就在 Windows 上跑整套產品測試。
+- `starlette` 鎖檔升級：原本鎖定的 1.3.1 在 Host 檢查時會把 `[::1]` 切壞，用 IPv6 本機位址連線會得到 400。
+
+**另外採用的上游 PR**（以下都是未合併就關閉的 PR，逐筆讀過 diff 才套用）
+
+| PR | 修正 |
+| --- | --- |
+| #1531 | PDF 頁面連結使用正確檔名 |
+| #1534 | 思考內容延後送出時不再遺失最後一段 |
+| #1535 | Notion 巢狀區塊全部納入索引 |
+| #1551 | 超過回溯上限時仍保留最近的對話 |
+| #1552 | 日期篩選的上限日不再多算一天 |
+| #1553 | PDF、DOCX 各頁先合併再存檔 |
+| #1554 | 內容相同的不同檔案保留各自出處 |
+| #1555 | 刪除全部內容時一併刪除檔案物件 |
+| #1556 | 搜尋涵蓋 DOCX 與圖片 |
+| #1557 | 內容轉換處理 charset 與缺少的 MIME 類型 |
+| #1559 | 更新記憶時保留所屬 agent |
+| #1564 | 連續的 system 訊息不再被丟掉 |
+
+**不採用**
+
+- **#1558**：同步 GitHub／Notion 時會刪除「這次沒抓到」的項目。來源只是暫時抓取失敗時，整份索引會被誤刪。上游補上「抓取成功才刪除」後再審。
+- **#1560**：改動串流輸出的判斷，範圍大且沒有對應問題回報。
+- 其餘 PR 已包含在這 87 個提交內，或只新增供應商、只改文件。

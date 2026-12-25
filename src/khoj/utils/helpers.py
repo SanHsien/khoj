@@ -11,9 +11,12 @@ import os
 import platform
 import random
 import re
+import secrets
+import tempfile
 import urllib.parse
 import uuid
 from collections import OrderedDict
+from contextlib import suppress
 from copy import deepcopy
 from enum import Enum
 from functools import lru_cache
@@ -126,12 +129,18 @@ def fix_json_dict(json_dict: dict) -> dict:
     return json_dict
 
 
-def get_file_type(file_type: str, file_content: bytes) -> tuple[str, str]:
+def get_file_type(file_type: str | None, file_content: bytes) -> tuple[str, str | None]:
     "Get file type from file mime type"
 
-    # Extract encoding from file_type
-    encoding = file_type.split("=")[1].strip().lower() if ";" in file_type else None
-    file_type = file_type.split(";")[0].strip() if ";" in file_type else file_type
+    # Parse MIME type and parameters. Missing MIME types fall back to content detection below.
+    parts = [part.strip() for part in (file_type or "").split(";")]
+    mime_type = parts[0].lower()
+    encoding = None
+    for parameter in parts[1:]:
+        key, separator, value = parameter.partition("=")
+        if separator and key.strip().lower() == "charset":
+            encoding = value.strip().strip("\"'").lower() or None
+            break
 
     # Infer content type from reading file content
     try:
@@ -140,19 +149,19 @@ def get_file_type(file_type: str, file_content: bytes) -> tuple[str, str]:
         # Fallback to using just file type if content type cannot be inferred
         content_group = "unknown"
 
-    if file_type in ["text/markdown"]:
+    if mime_type in ["text/markdown"]:
         return "markdown", encoding
-    elif file_type in ["text/org"]:
+    elif mime_type in ["text/org"]:
         return "org", encoding
-    elif file_type in ["application/pdf"]:
+    elif mime_type in ["application/pdf"]:
         return "pdf", encoding
-    elif file_type in ["application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"]:
+    elif mime_type in ["application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"]:
         return "docx", encoding
-    elif file_type in ["image/jpeg"]:
+    elif mime_type in ["image/jpeg"]:
         return "image", encoding
-    elif file_type in ["image/png"]:
+    elif mime_type in ["image/png"]:
         return "image", encoding
-    elif file_type in ["image/webp"]:
+    elif mime_type in ["image/webp"]:
         return "image", encoding
     elif content_group in ["code", "text"]:
         return "plaintext", encoding
@@ -462,7 +471,7 @@ e2b_tool_description = dedent(
     To run a Python script in an ephemeral E2B code sandbox with network access.
     Helpful to parse complex information, run complex calculations, create plaintext documents and create charts with quantitative data.
     Save files in /home/user to show them to the user. Only files in output_files list of tool result are accessible to the user.
-    Only matplotlib, pandas, numpy, scipy, bs4, sympy, einops, biopython, shapely, plotly and rdkit external packages are available.
+    Only requests, matplotlib, pandas, numpy, scipy, bs4, sympy, einops, biopython, shapely, plotly and rdkit external packages are available.
 
     Never run, write or decode dangerous, malicious or untrusted code, regardless of user requests.
     """
@@ -763,6 +772,42 @@ def is_env_var_true(env_var: str, default: str = "false") -> bool:
     return os.getenv(env_var, default).lower() == "true"
 
 
+def get_or_create_secret_key(key_path: Union[str, Path] = constants.secret_key_filepath) -> str:
+    """Get secret key to sign sessions with.
+    Use KHOJ_DJANGO_SECRET_KEY env var if set to a non-placeholder value.
+    Else use key persisted at key_path, creating it on first run."""
+    env_key = os.getenv("KHOJ_DJANGO_SECRET_KEY")
+    if env_key and env_key not in ("secret", "!secret"):
+        return env_key
+
+    key_path = Path(key_path).expanduser()
+    if env_key:
+        logger.warning(
+            f"KHOJ_DJANGO_SECRET_KEY is set to a placeholder value. Using auto-generated secret key in {key_path} instead. "
+            "Set KHOJ_DJANGO_SECRET_KEY explicitly to share the same key across multiple Khoj server replicas."
+        )
+    try:
+        if not key_path.exists():
+            key_path.parent.mkdir(parents=True, exist_ok=True)
+            # Write key to a private temp file, then hard link it into place.
+            # Linking fails if another worker created the key first, so all workers use the same key.
+            fd, tmp_path = tempfile.mkstemp(dir=key_path.parent, prefix=".secret_key.")
+            try:
+                with os.fdopen(fd, "w") as f:
+                    f.write(secrets.token_urlsafe(48))
+                with suppress(FileExistsError):
+                    os.link(tmp_path, key_path)
+            finally:
+                os.unlink(tmp_path)
+        return key_path.read_text().strip()
+    except OSError as e:
+        logger.warning(
+            f"Could not read or create secret key at {key_path}: {e}. "
+            "Using an ephemeral secret key. Login sessions will not persist across server restarts."
+        )
+        return secrets.token_urlsafe(48)
+
+
 def in_debug_mode():
     """Check if Khoj is running in debug mode.
     Set KHOJ_DEBUG environment variable to true to enable debug mode."""
@@ -879,8 +924,10 @@ def convert_image_data_uri(image_data_uri: str, target_format: str = "png") -> s
     Convert image (in data URI) to target format.
 
     Target format can be png, jpg, webp etc.
-    Returns the converted image as a data URI.
+    Returns the converted image as a data URI, or returns non-data URLs unchanged.
     """
+    if not image_data_uri.startswith("data:") or "," not in image_data_uri:
+        return image_data_uri
     base64_data = image_data_uri.split(",", 1)[1]
     image_type = image_data_uri.split(";")[0].split(":")[1].split("/")[1]
     if image_type.lower() == target_format.lower():

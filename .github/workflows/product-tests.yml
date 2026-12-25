@@ -1,0 +1,59 @@
+name: Product tests
+
+# Runs Khoj's own test suite on Windows with the embedded Postgres.
+# The upstream `test` workflow only runs in khoj-ai/khoj, and this suite is too heavy for a desktop in use.
+# Push a change to a `verify/*` branch (or dispatch it manually) and read the result before adopting it.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["verify/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: product-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: product tests (${{ matrix.part }})
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: chat
+            select: tests/test_agents.py tests/test_chat_model_selection.py tests/test_chat_providers.py tests/test_conversation_export.py tests/test_conversation_utils.py tests/test_online_chat_actors.py tests/test_online_chat_director.py tests/test_research_limits.py
+          - part: server
+            select: tests/test_api_automation.py tests/test_auth.py tests/test_client.py tests/test_email.py tests/test_memories_api.py tests/test_memory_settings.py tests/test_multiple_users.py
+          - part: rest
+            # Everything not named above, so a new test file is never left out.
+            select: tests --ignore=tests/evals --ignore=tests/test_agents.py --ignore=tests/test_chat_model_selection.py --ignore=tests/test_chat_providers.py --ignore=tests/test_conversation_export.py --ignore=tests/test_conversation_utils.py --ignore=tests/test_online_chat_actors.py --ignore=tests/test_online_chat_director.py --ignore=tests/test_research_limits.py --ignore=tests/test_api_automation.py --ignore=tests/test_auth.py --ignore=tests/test_client.py --ignore=tests/test_email.py --ignore=tests/test_memories_api.py --ignore=tests/test_memory_settings.py --ignore=tests/test_multiple_users.py
+    env:
+      PYTHONUTF8: "1"
+      USE_EMBEDDED_DB: "true"
+      KHOJ_TELEMETRY_DISABLE: "true"
+      SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Khoj from the lock file
+        run: |
+          python -m pip install uv
+          python -m uv sync --frozen --extra dev --group cpu
+
+      - name: Run tests
+        shell: bash
+        run: |
+          export PGSERVER_DATA_DIR="$RUNNER_TEMP/pg"
+          .venv/Scripts/python -m pytest ${{ matrix.select }} -m "not chatquality" -q -ra --tb=short --durations=10

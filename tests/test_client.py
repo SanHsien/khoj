@@ -3,12 +3,12 @@ import os
 from urllib.parse import quote
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocketDisconnect
 from fastapi.testclient import TestClient
 
-from khoj.configure import configure_routes, configure_search_types
+from khoj.configure import configure_routes
 from khoj.database.adapters import EntryAdapters
-from khoj.database.models import KhojApiUser, KhojUser
+from khoj.database.models import Entry, FileObject, KhojApiUser, KhojUser
 from khoj.processor.content.org_mode.org_to_entries import OrgToEntries
 from khoj.search_type import text_search
 from khoj.utils import state
@@ -461,6 +461,59 @@ def test_chat_with_unauthenticated_user(chat_client_with_auth, api_user2: KhojAp
     assert no_auth_response.status_code == 403
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "anonymous_mode, khoj_domain, allowed_domain, ws_url, origin, is_allowed",
+    [
+        (False, "khoj.dev", "khoj.dev", "ws://localhost:42110", "http://localhost:42110", True),
+        (False, "khoj.example.com", "server", "ws://server:42110", "https://khoj.example.com", True),
+        (False, "khoj.example.com", "server", "ws://server:42110", "https://app.khoj.example.com", True),
+        (False, "khoj.example.com", "server", "ws://server:42110", "https://notkhoj.example.com", False),
+        (True, "khoj.dev", "khoj.dev", "ws://192.168.1.50:42110", "http://evil.example", False),
+        (True, "khoj.dev", "khoj.dev", "ws://192.168.1.50:42110", "http://192.168.1.50:42110", True),
+        (False, "khoj.dev", "khoj.dev", "ws://192.168.1.50:42110", "http://192.168.1.50:42110", False),
+    ],
+    ids=[
+        "localhost",
+        "reverse-proxy-domain",
+        "domain-subdomain",
+        "multi-user-cross-origin",
+        "anonymous-cross-origin",
+        "anonymous-lan-ip",
+        "multi-user-lan-ip",
+    ],
+)
+def test_chat_websocket_origin_check(
+    fastapi_app: FastAPI,
+    api_user: KhojApiUser,
+    settings,
+    monkeypatch,
+    anonymous_mode,
+    khoj_domain,
+    allowed_domain,
+    ws_url,
+    origin,
+    is_allowed,
+):
+    # Arrange
+    monkeypatch.setattr(state, "anonymous_mode", anonymous_mode)
+    # Mirror the domain settings derived from KHOJ_DOMAIN and KHOJ_ALLOWED_DOMAIN
+    settings.KHOJ_DOMAIN = khoj_domain
+    settings.ALLOWED_HOSTS = [f".{allowed_domain}", "localhost", "127.0.0.1", "[::1]", allowed_domain]
+    client = TestClient(fastapi_app)
+    headers = {"Authorization": f"Bearer {api_user.token}", "Origin": origin}
+
+    # Act & Assert
+    if is_allowed:
+        with client.websocket_connect(f"{ws_url}/api/chat/ws", headers=headers):
+            pass
+    else:
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            with client.websocket_connect(f"{ws_url}/api/chat/ws", headers=headers):
+                pass
+        assert exc_info.value.code == 1008
+
+
 def get_sample_files_data():
     return [
         ("files", ("path/to/filename.org", "* practicing piano", "text/org")),
@@ -508,3 +561,56 @@ def get_medium_size_sample_files_data():
             ("path/to/filename.org", big_text, "text/org"),
         )
     ]
+
+
+# ----------------------------------------------------------------------------------------------------
+@pytest.mark.django_db(transaction=True)
+def test_delete_all_content_removes_file_objects(fastapi_app: FastAPI, api_user: KhojApiUser):
+    # Arrange
+    state.anonymous_mode = False
+    user = api_user.user
+    FileObject.objects.create(user=user, file_name="plan.txt", raw_text="secret plan")
+    Entry.objects.bulk_create(
+        [
+            Entry(
+                user=user,
+                embeddings=[0.0] * 384,
+                raw="secret plan",
+                compiled="secret plan",
+                hashed_value="delete-all-file-objects-entry",
+                file_path="plan.txt",
+                file_type="plaintext",
+                file_source="computer",
+            )
+        ]
+    )
+    client = TestClient(fastapi_app)
+    headers = {"Authorization": f"Bearer {api_user.token}"}
+
+    # Act
+    response = client.delete("/api/content/type/all", headers=headers)
+
+    # Assert
+    assert response.status_code == 200
+    assert Entry.objects.filter(user=user).count() == 0
+    assert FileObject.objects.filter(user=user).count() == 0
+
+
+@pytest.mark.django_db(transaction=True)
+def test_convert_document_with_charset_param(fastapi_app: FastAPI, api_user: KhojApiUser):
+    # Arrange
+    state.anonymous_mode = False
+    client = TestClient(fastapi_app)
+    headers = {"Authorization": f"Bearer {api_user.token}"}
+    files = [("files", ("note.md", b"# Hello", "text/markdown; charset=utf-8"))]
+
+    # Act
+    response = client.post("/api/content/convert", files=files, headers=headers)
+
+    # Assert
+    assert response.status_code == 200
+    converted = response.json()
+    assert len(converted) == 1
+    assert converted[0]["name"] == "note.md"
+    assert converted[0]["file_type"] == "markdown"
+    assert converted[0]["content"] == "# Hello"

@@ -1,10 +1,23 @@
 from copy import deepcopy
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
+import pytest
 import tiktoken
 from langchain_core.messages.chat import ChatMessage
+from pydantic import BaseModel
 
-from khoj.database.models import ChatMessageModel
+from khoj.database.models import ChatMessageModel, Context
 from khoj.processor.conversation import utils
+from khoj.processor.conversation.openai import gpt
+from khoj.processor.conversation.openai.utils import (
+    format_message_for_api,
+    get_structured_output_support,
+    supports_tool_calling,
+)
+from khoj.processor.conversation.utils import StructuredOutputSupport
+from khoj.routers import helpers as router_helpers
+from khoj.utils.helpers import ToolDefinition, convert_image_data_uri
 
 
 class TestTruncateMessage:
@@ -237,6 +250,178 @@ class TestConstructChatHistoryForOperator:
             "answer 5",
         ]
         assert chat_history[0].content == [{"type": "text", "text": "question 3"}]
+
+
+class TestGenerateChatmlMessagesWithContext:
+    def test_includes_note_references_from_chat_history(self):
+        # Arrange
+        chat_history = [
+            ChatMessageModel(by="you", message="What did I plan?"),
+            ChatMessageModel(
+                by="khoj", message="A trip.", context=[Context(compiled="Trip to Lisbon", file="plans.org")]
+            ),
+        ]
+
+        # Act
+        messages = utils.generate_chatml_messages_with_context("When?", chat_history=chat_history)
+
+        # Assert
+        prompt = str([message.content for message in messages])
+        assert "# URI: file://plans.org" in prompt
+        assert "## Trip to Lisbon" in prompt
+
+    def test_keeps_most_recent_turns_when_history_exceeds_lookback(self):
+        # Arrange: 150 turns exceed the 240-message lookback window for a 60000 token prompt
+        chat_history = []
+        for turn in range(150):
+            chat_history += [
+                ChatMessageModel(by="you", message=f"question {turn}"),
+                ChatMessageModel(by="khoj", message=f"answer {turn}"),
+            ]
+
+        # Act
+        messages = utils.generate_chatml_messages_with_context(
+            user_message="latest question",
+            chat_history=chat_history,
+            max_prompt_size=60000,
+            model_name="gpt-4o",
+        )
+
+        # Assert: the newest turns are kept in chronological order and the oldest are dropped
+        prompt = str([message.content for message in messages])
+        assert "question 149" in prompt
+        assert "answer 149" in prompt
+        assert "question 0" not in prompt
+        assert prompt.index("question 149") < prompt.index("latest question")
+
+
+class TestGetStructuredOutputSupport:
+    deepseek_api_base_url = "https://api.deepseek.com/v1"
+
+    def test_deepseek_chat_supports_object_output(self):
+        # deepseek-chat supports json_object (not json_schema) for structured output
+        assert (
+            get_structured_output_support("deepseek-chat", self.deepseek_api_base_url) == StructuredOutputSupport.OBJECT
+        )
+
+    def test_deepseek_reasoner_still_supports_no_structured_output(self):
+        # deepseek-reasoner remains gated to NONE
+        assert (
+            get_structured_output_support("deepseek-reasoner", self.deepseek_api_base_url)
+            == StructuredOutputSupport.NONE
+        )
+
+    def test_non_deepseek_openai_model_still_supports_tool_output(self):
+        # Ensure the default OpenAI path is unchanged
+        assert get_structured_output_support("gpt-4o", "https://api.openai.com/v1") == StructuredOutputSupport.TOOL
+
+    def test_deepseek_chat_supports_tool_calling_and_json_object(self):
+        assert supports_tool_calling("deepseek-chat", self.deepseek_api_base_url) is True
+        assert supports_tool_calling("deepseek-reasoner", self.deepseek_api_base_url) is False
+
+        class SampleSchema(BaseModel):
+            answer: str
+
+        sample_tool = ToolDefinition(
+            name="search_notes",
+            description="Search notes",
+            schema={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+        )
+
+        with patch.object(gpt, "completion_with_backoff") as mock_complete:
+            gpt.openai_send_message_to_model(
+                messages=[],
+                api_key="test-key",
+                model="deepseek-chat",
+                tools=[sample_tool],
+                api_base_url=self.deepseek_api_base_url,
+            )
+            tool_kwargs = mock_complete.call_args.kwargs["model_kwargs"]
+            assert len(tool_kwargs["tools"]) == 1
+            assert tool_kwargs["tools"][0]["function"]["name"] == "search_notes"
+            assert tool_kwargs["tools"][0]["function"]["strict"] is False
+            assert "response_format" not in tool_kwargs
+
+            gpt.openai_send_message_to_model(
+                messages=[],
+                api_key="test-key",
+                model="deepseek-chat",
+                response_type="json_object",
+                response_schema=SampleSchema,
+                api_base_url=self.deepseek_api_base_url,
+            )
+            json_kwargs = mock_complete.call_args.kwargs["model_kwargs"]
+            assert json_kwargs["response_format"] == {"type": "json_object"}
+            assert "tools" not in json_kwargs
+
+
+class TestImageMessageFormattingAndVisionFallback:
+    def test_http_image_url_preserved_for_openai_compatible_api(self):
+        image_url = "https://images.example.com/user/1/sample.webp"
+        assert convert_image_data_uri(image_url, target_format="png") == image_url
+
+        msg = ChatMessage(
+            role="user",
+            content=[
+                {"type": "text", "text": "What is in this image?"},
+                {"type": "image_url", "image_url": {"url": image_url}},
+            ],
+        )
+        formatted = format_message_for_api(
+            [msg],
+            model_name="accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast",
+            api_base_url="https://api.fireworks.ai/inference/v1",
+        )
+        assert formatted[0]["content"][1]["image_url"]["url"] == image_url
+
+    @pytest.mark.asyncio
+    async def test_vision_fallback_skips_non_vision_models(self):
+        text_only_model = SimpleNamespace(
+            id=1, name="text-only", model_type="openai", tokenizer=None, vision_enabled=False
+        )
+        failing_vision_model = SimpleNamespace(
+            id=2, name="vision-primary", model_type="anthropic", tokenizer=None, vision_enabled=True
+        )
+        healthy_vision_model = SimpleNamespace(
+            id=3, name="vision-fallback", model_type="openai", tokenizer=None, vision_enabled=True
+        )
+
+        attempted = []
+
+        def fake_send_message_to_model(chat_model, **kwargs):
+            attempted.append(chat_model.name)
+            if chat_model.name == "vision-primary":
+                raise RuntimeError("404 model not found")
+            return "ok"
+
+        with (
+            patch.object(
+                router_helpers.ConversationAdapters, "aget_default_chat_model", AsyncMock(return_value=text_only_model)
+            ),
+            patch.object(
+                router_helpers.ConversationAdapters,
+                "aget_vision_enabled_config",
+                AsyncMock(return_value=failing_vision_model),
+            ),
+            patch.object(
+                router_helpers.ConversationAdapters, "aget_chat_model_slot", AsyncMock(return_value="chat_default")
+            ),
+            patch.object(
+                router_helpers.ConversationAdapters,
+                "aget_chat_models_with_fallbacks",
+                AsyncMock(return_value=[text_only_model, healthy_vision_model]),
+            ),
+            patch.object(router_helpers.ConversationAdapters, "aget_max_context_size", AsyncMock(return_value=8192)),
+            patch.object(router_helpers, "is_retryable_exception", return_value=True),
+            patch.object(router_helpers, "send_message_to_model", side_effect=fake_send_message_to_model),
+        ):
+            result = await router_helpers.send_message_to_model_wrapper(
+                query="describe this",
+                query_images=["https://images.example.com/1.webp"],
+            )
+
+        assert result == "ok"
+        assert attempted == ["vision-primary", "vision-fallback"]
 
 
 def generate_content(count, suffix=""):

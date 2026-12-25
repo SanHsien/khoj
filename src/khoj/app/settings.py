@@ -18,13 +18,13 @@ from pathlib import Path
 from django.templatetags.static import static
 
 from khoj.utils.embedded_db import connection_from_uri, ensure_timezone_data
-from khoj.utils.helpers import is_env_var_true
+from khoj.utils.helpers import get_or_create_secret_key, is_env_var_true
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv("KHOJ_DJANGO_SECRET_KEY", "!secret")
+SECRET_KEY = get_or_create_secret_key()
 
 # Set KHOJ_DOMAIN to custom domain for production deployments.
 KHOJ_DOMAIN = os.getenv("KHOJ_DOMAIN") or "khoj.dev"
@@ -193,6 +193,16 @@ DATABASES = {
 
 # User Settings
 AUTH_USER_MODEL = "database.KhojUser"
+
+# Send sign in and automation emails via SMTP when EMAIL_HOST is set
+# https://docs.djangoproject.com/en/4.2/topics/email/#smtp-backend
+EMAIL_HOST = os.getenv("EMAIL_HOST", "")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "25"))
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = is_env_var_true("EMAIL_USE_TLS")
+EMAIL_USE_SSL = is_env_var_true("EMAIL_USE_SSL")
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL") or EMAIL_HOST_USER or "noreply@localhost"
 
 # Password validation
 # https://docs.djangoproject.com/en/4.2/ref/settings/#auth-password-validators

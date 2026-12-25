@@ -9,7 +9,10 @@ from typing import List, Literal, Optional, cast
 from anthropic.types.beta import BetaContentBlock, BetaTextBlock, BetaToolUseBlock
 
 from khoj.database.models import ChatModel
-from khoj.processor.conversation.anthropic.utils import is_reasoning_model
+from khoj.processor.conversation.anthropic.utils import (
+    DEFAULT_MAX_TOKENS_ANTHROPIC,
+    anthropic_thinking_kwargs,
+)
 from khoj.processor.conversation.utils import AgentMessage
 from khoj.processor.operator.operator_actions import (
     BackAction,
@@ -411,15 +414,10 @@ class AnthropicOperatorAgent(OperatorAgent):
         system_prompt: str,
         tools: list[dict] = [],
         headers: list[str] = [],
-        temperature: float = 1.0,
-        max_tokens: int = 4096,
     ) -> list[BetaContentBlock]:
         client = get_anthropic_async_client(model.ai_model_api.api_key, model.ai_model_api.api_base_url)
-        thinking: dict[str, str | int] = {"type": "disabled"}
         system = [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
-        kwargs: dict = {}
-        if is_reasoning_model(model.name):
-            thinking = {"type": "enabled", "budget_tokens": 1024}
+        kwargs: dict = anthropic_thinking_kwargs(model.name, model.default_effort)
         if headers:
             kwargs["betas"] = headers
         if tools:
@@ -432,9 +430,7 @@ class AnthropicOperatorAgent(OperatorAgent):
                 messages=messages_for_api,
                 model=model.name,
                 system=system,
-                thinking=thinking,
-                max_tokens=max_tokens,
-                temperature=temperature,
+                max_tokens=DEFAULT_MAX_TOKENS_ANTHROPIC,
                 **kwargs,
             )
             response_content = response.content
@@ -453,7 +449,6 @@ class AnthropicOperatorAgent(OperatorAgent):
                 getattr(response.usage, "cache_read_input_tokens", 0) or 0,
                 getattr(response.usage, "cache_creation_input_tokens", 0) or 0,
             )
-        self.tracer["temperature"] = temperature
         return response_content
 
     async def _compress(self):
@@ -483,7 +478,6 @@ class AnthropicOperatorAgent(OperatorAgent):
                 messages=messages_to_summarize + [summarize_message],
                 model=self.vision_model,
                 system_prompt=system_prompt,
-                max_tokens=8192,
             )
         except Exception as e:
             # create a response block with error message
@@ -523,31 +517,18 @@ class AnthropicOperatorAgent(OperatorAgent):
         return coord
 
     def model_default_tool(self, tool_type: Literal["computer", "editor", "terminal"]) -> dict[str, str]:
-        """Get the default tool of specified type for the given model."""
-        if self.vision_model.name.startswith("claude-3-7-sonnet"):
-            if tool_type == "computer":
-                return {"name": "computer", "type": "computer_20250124"}
-            elif tool_type == "editor":
-                return {"name": "str_replace_editor", "type": "text_editor_20250124"}
-            elif tool_type == "terminal":
-                return {"name": "bash", "type": "bash_20250124"}
-        elif self.vision_model.name.startswith("claude-sonnet-4") or self.vision_model.name.startswith("claude-opus-4"):
-            if tool_type == "computer":
-                return {"name": "computer", "type": "computer_20250124"}
-            elif tool_type == "editor":
-                return {"name": "str_replace_based_edit_tool", "type": "text_editor_20250728"}
-            elif tool_type == "terminal":
-                return {"name": "bash", "type": "bash_20250124"}
-        raise ValueError(f"Unsupported tool type for model '{self.vision_model.name}': {tool_type}")
+        """Get the default tool of specified type for the operator models."""
+        if tool_type == "computer":
+            return {"name": "computer", "type": "computer_20251124"}
+        elif tool_type == "editor":
+            return {"name": "str_replace_based_edit_tool", "type": "text_editor_20250728"}
+        elif tool_type == "terminal":
+            return {"name": "bash", "type": "bash_20250124"}
+        raise ValueError(f"Unsupported tool type: {tool_type}")
 
     def model_default_headers(self) -> list[str]:
-        """Get the default computer use headers for the given model."""
-        if self.vision_model.name.startswith("claude-3-7-sonnet"):
-            return ["computer-use-2025-01-24", "token-efficient-tools-2025-02-19"]
-        elif self.vision_model.name.startswith("claude-sonnet-4") or self.vision_model.name.startswith("claude-opus-4"):
-            return ["computer-use-2025-01-24"]
-        else:
-            return []
+        """Get the default computer use headers for the operator models."""
+        return ["computer-use-2025-11-24"]
 
     def get_instructions(self, environment_type: EnvironmentType, current_state: EnvState) -> str:
         """Return system instructions for the Anthropic operator."""

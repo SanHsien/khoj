@@ -109,6 +109,7 @@ def _run_settings(monkeypatch, tmp_path, use_embedded_db: bool):
 
     fake_helpers = types.ModuleType("khoj.utils.helpers")
     fake_helpers.is_env_var_true = lambda name: name == "USE_EMBEDDED_DB" and use_embedded_db
+    fake_helpers.get_or_create_secret_key = lambda: "test-secret-key"
 
     fake_static = types.ModuleType("django.templatetags.static")
     fake_static.static = lambda path: path

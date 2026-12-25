@@ -2,10 +2,10 @@
 
 Why this exists: Claude Opus 4.7+ and every Claude 5.x model return a 400 for a manual
 `thinking.budget_tokens`, for a non-default `temperature`, and for a final assistant
-prefill; Opus 4.6 and Sonnet 4.6 already reject the prefill. The seeded default models
-(`claude-sonnet-4-0`, `claude-3-5-haiku-latest`) were retired and return a 404
-(docs/DECISIONS.md 2026-11-22). These tests pin that the request builders send none of
-those fields to current models, and still send them to older models that accept them.
+prefill. Models before 4.6 return a 400 for adaptive thinking and `effort`. Upstream
+Khoj 2.0 sends adaptive thinking to every model; this fork leaves it out for the older
+ones it still lists prices for (docs/DECISIONS.md 2026-12-25). The first seeded default
+models were retired and return a 404 (docs/DECISIONS.md 2026-11-22).
 
 How: AST-load the product functions (no Django, torch or provider SDK import) and run
 them against a stand-in client that records the request.
@@ -112,13 +112,9 @@ def mod():
     }
     names = [
         "DEFAULT_MAX_TOKENS_ANTHROPIC",
-        "MAX_REASONING_TOKENS_ANTHROPIC",
-        "REASONING_MODELS",
-        "ADAPTIVE_THINKING_MODEL_PATTERN",
-        "PREFILL_REJECTED_MODEL_PATTERN",
-        "is_reasoning_model",
-        "is_adaptive_thinking_model",
-        "rejects_assistant_prefill",
+        "LEGACY_THINKING_MODEL_PATTERN",
+        "supports_adaptive_thinking",
+        "anthropic_thinking_kwargs",
         "anthropic_completion_with_backoff",
     ]
     load(UTILS, names, namespace)
@@ -128,35 +124,51 @@ def mod():
 
 def send(mod, model, **kwargs):
     message = SimpleNamespace(role="user", content="hi")
-    mod["anthropic_completion_with_backoff"]([message], "", model, temperature=0.4, tracer={}, **kwargs)
+    mod["anthropic_completion_with_backoff"]([message], "", model, tracer={}, **kwargs)
     return mod["recorder"].sent
 
 
-@pytest.mark.parametrize("model", ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-7"])
-def test_current_models_get_no_temperature_budget_or_prefill(mod, model):
-    sent = send(mod, model, response_type="json_object", deepthought=True)
+def assert_no_rejected_fields(sent):
     assert "temperature" not in sent
-    assert sent["thinking"] == {"type": "adaptive"}
     assert not any(isinstance(m, dict) and m.get("role") == "assistant" for m in sent["messages"])
-    assert sent["max_tokens"] > mod["DEFAULT_MAX_TOKENS_ANTHROPIC"]
 
 
-@pytest.mark.parametrize("model", ["claude-opus-4-6", "claude-sonnet-4-6"])
-def test_four_six_models_get_no_prefill(mod, model):
-    sent = send(mod, model, response_type="json_object")
-    assert not any(isinstance(m, dict) and m.get("role") == "assistant" for m in sent["messages"])
-    assert sent["temperature"] == 0.4
+@pytest.mark.parametrize(
+    "model",
+    [
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
+        "claude-haiku-5-5",
+        "claude-fable-5-2",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+        "claude-sonnet-4-6",
+    ],
+)
+def test_current_models_get_adaptive_thinking_only(mod, model):
+    sent = send(mod, model, effort="high")
+    assert_no_rejected_fields(sent)
+    assert sent["thinking"] == {"type": "adaptive", "display": "summarized"}
+    assert sent["output_config"] == {"effort": "high"}
 
 
-def test_older_reasoning_model_keeps_budget_and_temperature_one(mod):
-    sent = send(mod, "claude-sonnet-4-5", deepthought=True)
-    assert sent["thinking"] == {"type": "enabled", "budget_tokens": mod["MAX_REASONING_TOKENS_ANTHROPIC"]}
-    assert sent["temperature"] == 1.0
-
-
-def test_older_model_keeps_prefill_for_json(mod):
-    sent = send(mod, "claude-haiku-4-5", response_type="json_object")
-    assert sent["messages"][-1] == {"role": "assistant", "content": "{"}
+@pytest.mark.parametrize(
+    "model",
+    [
+        "claude-haiku-4-5",
+        "claude-sonnet-4-5-20250929",
+        "claude-sonnet-4-5@20250929",
+        "claude-opus-4-1-20250805",
+        "claude-sonnet-4@20250514",
+        "claude-3-7-sonnet-latest",
+    ],
+)
+def test_older_models_get_no_adaptive_thinking_or_effort(mod, model):
+    sent = send(mod, model, effort="high")
+    assert_no_rejected_fields(sent)
+    assert "thinking" not in sent
+    assert "output_config" not in sent
 
 
 def test_seeded_default_models_are_not_retired():
@@ -247,7 +259,9 @@ def check_cache_accounting(namespace, path, read, write):
             tracer=tracer, vision_model=SimpleNamespace(name=model), _format_message_for_api=lambda messages: messages
         )
         agent._update_usage = lambda *args: namespace["update_usage"](agent, *args)
-        config = SimpleNamespace(name=model, ai_model_api=SimpleNamespace(api_key=None, api_base_url=""))
+        config = SimpleNamespace(
+            name=model, default_effort=None, ai_model_api=SimpleNamespace(api_key=None, api_base_url="")
+        )
         assert asyncio.run(namespace["operator_call"](agent, messages, config, "")) == []
     assert tracer["usage"] == {
         "input_tokens": 13,

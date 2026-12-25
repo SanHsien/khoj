@@ -83,9 +83,10 @@ class MarkdownToEntries(TextToEntries):
         ancestry_string = "\n".join([f"{'#' * key} {ancestry[key]}" for key in sorted(ancestry.keys())])
         markdown_content_with_ancestry = f"{ancestry_string}{markdown_content}"
 
-        # If content is small or content has no children headings, save it as a single entry
+        # If content is small or content has no children headings, save it as a single entry.
+        # Child headings are matched with the heading split rule used below.
         if len(TextToEntries.tokenizer(markdown_content_with_ancestry)) <= max_tokens or not re.search(
-            rf"^#{{{len(ancestry) + 1},}}\s", markdown_content, flags=re.MULTILINE
+            rf"^#{{{len(ancestry) + 1},}} .+", markdown_content, flags=re.MULTILINE
         ):
             # Create entry with line number information
             entry_with_line_info = (markdown_content_with_ancestry, markdown_file, start_line)
@@ -156,14 +157,8 @@ class MarkdownToEntries(TextToEntries):
         "Convert each Markdown entries into a dictionary"
         entries: List[Entry] = []
 
-        # Create a mapping from parsed entry to file info
-        entry_map: Dict[str, Tuple[str, int]] = {}
-        for entry_info in entry_to_file_map:
-            entry_content, raw_filename, start_line = entry_info
-            entry_map[entry_content] = (raw_filename, start_line)
-
-        for parsed_entry in parsed_entries:
-            raw_filename, start_line = entry_map[parsed_entry]
+        # Pair positionally, so identical sections keep their own file and line
+        for parsed_entry, (_, raw_filename, start_line) in zip(parsed_entries, entry_to_file_map, strict=True):
             calculated_line = start_line if start_line > 0 else 1
 
             # Check if raw_filename is a URL. If so, save it as is. If not, convert it to a Path.

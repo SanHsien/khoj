@@ -25,9 +25,9 @@ from typing import (
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 
 import cron_descriptor
+import httpx
 import pyjson5
 import pytz
-import requests
 from apscheduler.job import Job
 from apscheduler.triggers.cron import CronTrigger
 from asgiref.sync import sync_to_async
@@ -47,7 +47,6 @@ from khoj.database.adapters import (
     EntryAdapters,
     FileObjectAdapters,
     UserMemoryAdapters,
-    aget_user_by_email,
     create_khoj_token,
     get_default_search_model,
     get_khoj_tokens,
@@ -110,7 +109,7 @@ from khoj.processor.conversation.utils import (
     is_retryable_exception,
 )
 from khoj.processor.speech.text_to_speech import is_eleven_labs_enabled
-from khoj.routers.email import is_resend_enabled, send_task_email
+from khoj.routers.email import is_user_email_enabled, send_task_email
 from khoj.routers.twilio import is_twilio_enabled
 from khoj.search_filter.date_filter import DateFilter
 from khoj.search_filter.file_filter import FileFilter
@@ -132,6 +131,7 @@ from khoj.utils.helpers import (
     is_web_search_enabled,
     log_telemetry,
     mode_descriptions_for_llm,
+    normalize_email,
     timer,
     tool_descriptions_for_llm,
     truncate_code_context,
@@ -1510,7 +1510,7 @@ async def execute_search(
     start_time = time.time()
 
     # Ensure the agent, if present, is accessible by the user
-    if user and agent and not await AgentAdapters.ais_agent_accessible(agent, user):
+    if user and agent and not AgentAdapters.is_agent_accessible(agent, user):
         logger.error(f"Agent {agent.slug} is not accessible by user {user}")
         return results
 
@@ -1536,11 +1536,9 @@ async def execute_search(
     for filter in [DateFilter(), WordFilter(), FileFilter()]:
         defiltered_query = filter.defilter(defiltered_query)
 
-    encoded_asymmetric_query = None
-    if t.value != SearchType.Image.value:
-        with timer("Encoding query took", logger=logger):
-            search_model = await sync_to_async(get_default_search_model)()
-            encoded_asymmetric_query = state.embeddings_model[search_model.name].embed_query(defiltered_query)
+    with timer("Encoding query took", logger=logger):
+        search_model = await sync_to_async(get_default_search_model)()
+        encoded_asymmetric_query = state.embeddings_model[search_model.name].embed_query(defiltered_query)
 
     # Use asyncio to run searches in parallel
     if t.value in [
@@ -1551,6 +1549,8 @@ async def execute_search(
         SearchType.Notion.value,
         SearchType.Plaintext.value,
         SearchType.Pdf.value,
+        SearchType.Image.value,
+        SearchType.Docx.value,
     ]:
         # query markdown notes
         search_tasks.append(
@@ -1593,7 +1593,6 @@ def send_message_to_model(
     response_type: str,
     response_schema: BaseModel,
     tools: List[ToolDefinition],
-    deepthought: bool,
     tracer: dict,
 ) -> ResponseWithThought:
     """
@@ -1604,6 +1603,7 @@ def send_message_to_model(
     chat_model_name = chat_model.name
     api_key = chat_model.ai_model_api.api_key
     api_base_url = chat_model.ai_model_api.api_base_url
+    effort = chat_model.default_effort
 
     if model_type == ChatModel.ModelType.OPENAI:
         return openai_send_message_to_model(
@@ -1613,7 +1613,7 @@ def send_message_to_model(
             response_type=response_type,
             response_schema=response_schema,
             tools=tools,
-            deepthought=deepthought,
+            effort=effort,
             api_base_url=api_base_url,
             tracer=tracer,
         )
@@ -1625,7 +1625,7 @@ def send_message_to_model(
             response_type=response_type,
             response_schema=response_schema,
             tools=tools,
-            deepthought=deepthought,
+            effort=effort,
             api_base_url=api_base_url,
             tracer=tracer,
         )
@@ -1637,7 +1637,7 @@ def send_message_to_model(
             response_type=response_type,
             response_schema=response_schema,
             tools=tools,
-            deepthought=deepthought,
+            effort=effort,
             api_base_url=api_base_url,
             tracer=tracer,
         )
@@ -1658,7 +1658,6 @@ async def send_message_to_model_wrapper(
     response_type: str = "text",
     response_schema: BaseModel = None,
     tools: List[ToolDefinition] = None,
-    deepthought: bool = False,
     fast_model: Optional[bool] = None,
     agent_chat_model: ChatModel = None,
     # User
@@ -1687,6 +1686,8 @@ async def send_message_to_model_wrapper(
     fallback_models = await ConversationAdapters.aget_chat_models_with_fallbacks(slot)
     # Filter out the primary model from fallbacks to avoid duplicate attempts
     fallback_models = [m for m in fallback_models if m.id != primary_chat_model.id]
+    if query_images:
+        fallback_models = [m for m in fallback_models if m.vision_enabled]
 
     # Build list of models to try: primary first, then fallbacks
     models_to_try = [primary_chat_model] + fallback_models
@@ -1709,7 +1710,7 @@ async def send_message_to_model_wrapper(
             model_type=chat_model.model_type,
             tokenizer_name=chat_model.tokenizer,
             max_prompt_size=max_tokens,
-            vision_enabled=chat_model.vision_enabled if not query_images else vision_available,
+            vision_enabled=chat_model.vision_enabled,
         )
 
         try:
@@ -1719,7 +1720,6 @@ async def send_message_to_model_wrapper(
                 response_type=response_type,
                 response_schema=response_schema,
                 tools=tools,
-                deepthought=deepthought,
                 tracer=tracer,
             )
         except Exception as e:
@@ -1758,57 +1758,26 @@ def send_message_to_model_wrapper_sync(
         raise HTTPException(status_code=500, detail="Contact the server administrator to set a default chat model.")
 
     max_tokens = ConversationAdapters.get_max_context_size(chat_model, user)
-    chat_model_name = chat_model.name
-    model_type = chat_model.model_type
-    vision_available = chat_model.vision_enabled
-    api_key = chat_model.ai_model_api.api_key
-    api_base_url = chat_model.ai_model_api.api_base_url
-
     truncated_messages = generate_chatml_messages_with_context(
         user_message=message,
         query_files=query_files,
         query_images=query_images,
         chat_history=chat_history,
         system_message=system_message,
-        model_name=chat_model_name,
-        model_type=model_type,
+        model_name=chat_model.name,
+        model_type=chat_model.model_type,
         max_prompt_size=max_tokens,
-        vision_enabled=vision_available,
+        vision_enabled=chat_model.vision_enabled,
     )
 
-    if model_type == ChatModel.ModelType.OPENAI:
-        return openai_send_message_to_model(
-            messages=truncated_messages,
-            api_key=api_key,
-            api_base_url=api_base_url,
-            model=chat_model_name,
-            response_type=response_type,
-            response_schema=response_schema,
-            tracer=tracer,
-        )
-
-    elif model_type == ChatModel.ModelType.ANTHROPIC:
-        return anthropic_send_message_to_model(
-            messages=truncated_messages,
-            api_key=api_key,
-            api_base_url=api_base_url,
-            model=chat_model_name,
-            response_type=response_type,
-            tracer=tracer,
-        )
-
-    elif model_type == ChatModel.ModelType.GOOGLE:
-        return gemini_send_message_to_model(
-            messages=truncated_messages,
-            api_key=api_key,
-            api_base_url=api_base_url,
-            model=chat_model_name,
-            response_type=response_type,
-            response_schema=response_schema,
-            tracer=tracer,
-        )
-    else:
-        raise HTTPException(status_code=500, detail="Invalid conversation config")
+    return send_message_to_model(
+        chat_model=chat_model,
+        truncated_messages=truncated_messages,
+        response_type=response_type,
+        response_schema=response_schema,
+        tools=None,
+        tracer=tracer,
+    )
 
 
 def build_conversation_context(
@@ -1940,7 +1909,6 @@ async def agenerate_chat_response(
 
     try:
         query_to_run = q
-        deepthought = False
         if research_results:
             compiled_research = "".join([r.summarizedResult for r in research_results if r.summarizedResult])
             if compiled_research:
@@ -1949,7 +1917,6 @@ async def agenerate_chat_response(
             online_results = {}
             code_results = {}
             operator_results = []
-            deepthought = True
 
         chat_model = await ConversationAdapters.aget_valid_chat_model(user, conversation, is_subscribed)
         max_prompt_size = await ConversationAdapters.aget_max_context_size(chat_model, user)
@@ -1994,7 +1961,7 @@ async def agenerate_chat_response(
                 model=chat_model_name,
                 api_key=api_key,
                 api_base_url=openai_chat_config.api_base_url,
-                deepthought=deepthought,
+                effort=chat_model.default_effort,
                 tracer=tracer,
             )
 
@@ -2008,7 +1975,7 @@ async def agenerate_chat_response(
                 model=chat_model.name,
                 api_key=api_key,
                 api_base_url=api_base_url,
-                deepthought=deepthought,
+                effort=chat_model.default_effort,
                 tracer=tracer,
             )
         elif chat_model.model_type == ChatModel.ModelType.GOOGLE:
@@ -2021,7 +1988,7 @@ async def agenerate_chat_response(
                 model=chat_model.name,
                 api_key=api_key,
                 api_base_url=api_base_url,
-                deepthought=deepthought,
+                effort=chat_model.default_effort,
                 tracer=tracer,
             )
 
@@ -2050,67 +2017,46 @@ class MagicLinkForm(BaseModel):
     email: EmailStr
 
 
-class EmailAttemptRateLimiter:
-    """Rate limiter for email attempts BEFORE get/create user with valid email address."""
+class RecordRateLimiter:
+    """Rate limit attempts by identifier, like email or IP address, before user is known."""
 
     def __init__(self, requests: int, window: int, slug: str):
         self.requests = requests
         self.window = window  # Window in seconds
         self.slug = slug
 
-    async def __call__(self, form: MagicLinkForm):
+    async def check(self, identifier: str):
         # Disable login rate limiting in debug mode
         if in_debug_mode():
             return
 
-        # Calculate the time window cutoff
+        # Count recent attempts for this identifier and slug
         cutoff = django_timezone.now() - timedelta(seconds=self.window)
-
-        # Count recent attempts for this email and slug
         count = await RateLimitRecord.objects.filter(
-            identifier=form.email, slug=self.slug, created_at__gte=cutoff
+            identifier=identifier, slug=self.slug, created_at__gte=cutoff
         ).acount()
 
         if count >= self.requests:
-            logger.warning(f"Email attempt rate limit exceeded for {form.email} (slug: {self.slug})")
-            raise HTTPException(
-                status_code=429, detail="Too many requests for your email address. Please wait before trying again."
-            )
+            logger.warning(f"Rate limit exceeded for {identifier} (slug: {self.slug})")
+            raise HTTPException(status_code=429, detail="Too many requests. Please wait before trying again.")
 
         # Record the current attempt
-        await RateLimitRecord.objects.acreate(identifier=form.email, slug=self.slug)
+        await RateLimitRecord.objects.acreate(identifier=identifier, slug=self.slug)
 
 
-class EmailVerificationApiRateLimiter:
-    """Rate limiter for actions AFTER user with valid email address is known to exist"""
+class EmailAttemptRateLimiter(RecordRateLimiter):
+    """Rate limit attempts by normalized email address"""
 
-    def __init__(self, requests: int, window: int, slug: str):
-        self.requests = requests
-        self.window = window  # Window in seconds
-        self.slug = slug
+    async def __call__(self, form: MagicLinkForm):
+        email, _ = normalize_email(form.email)
+        await self.check(email)
 
-    async def __call__(self, email: str = None):
-        # Disable login rate limiting in debug mode
-        if in_debug_mode():
-            return
 
-        user: KhojUser = await aget_user_by_email(email)
-        if not user:
-            raise HTTPException(status_code=404, detail="User not found.")
+class IpAttemptRateLimiter(RecordRateLimiter):
+    """Rate limit attempts by client IP address"""
 
-        # Remove requests outside of the time window
-        cutoff = django_timezone.now() - timedelta(seconds=self.window)
-        count_requests = await UserRequests.objects.filter(user=user, created_at__gte=cutoff, slug=self.slug).acount()
-
-        # Check if the user has exceeded the rate limit
-        if count_requests >= self.requests:
-            logger.warning(
-                f"Rate limit: {count_requests}/{self.requests} requests not allowed in {self.window} seconds for email: {email}."
-            )
-            raise HTTPException(status_code=429, detail="Ran out of login attempts. Please wait before trying again.")
-
-        # Add the current request to the db
-        await UserRequests.objects.acreate(user=user, slug=self.slug)
+    async def __call__(self, request: Request):
+        await self.check(request.client.host if request.client else "unknown")
 
 
 class ApiUserRateLimiter:
@@ -2534,6 +2480,23 @@ def should_notify(original_query: str, executed_query: str, ai_response: str, us
             return True
 
 
+def internal_api_client() -> httpx.Client:
+    """
+    Get client for the server to call its own API.
+    Server address is derived from the server config.
+    """
+    if state.socket:
+        return httpx.Client(
+            transport=httpx.HTTPTransport(uds=str(state.socket)), base_url="http://localhost", timeout=None
+        )
+
+    # Call server bound to all interfaces via loopback
+    host = "127.0.0.1" if state.host in ("0.0.0.0", "::") else state.host
+    scheme = "https" if state.ssl_config else "http"
+    # Server TLS cert is usually not issued for its bind address, e.g loopback. So skip verifying it.
+    return httpx.Client(base_url=httpx.URL(scheme=scheme, host=host, port=state.port), verify=False, timeout=None)
+
+
 def scheduled_chat(
     query_to_run: str,
     scheduling_request: str,
@@ -2560,7 +2523,6 @@ def scheduled_chat(
 
     # Extract relevant params from the original URL
     parsed_url = URL(calling_url) if isinstance(calling_url, str) else calling_url
-    scheme = "http" if not parsed_url.is_secure else "https"
     query_dict = parse_qs(parsed_url.query)
 
     # Pop the stream value from query_dict if it exists
@@ -2582,9 +2544,6 @@ def scheduled_chat(
     # Restructure the original query_dict into a valid JSON payload for the chat API
     json_payload = {key: values[0] for key, values in query_dict.items()}
 
-    # Construct the URL to call the chat API with the scheduled query string
-    url = f"{scheme}://{parsed_url.netloc}/api/chat?client=khoj"
-
     # Construct the Headers for the chat API
     headers = {"User-Agent": "Khoj", "Content-Type": "application/json"}
     if not state.anonymous_mode:
@@ -2597,13 +2556,8 @@ def scheduled_chat(
         headers["Authorization"] = f"Bearer {token}"
 
     # Call the chat API endpoint with authenticated user token and query
-    raw_response = requests.post(url, headers=headers, json=json_payload, allow_redirects=False)
-
-    # Handle redirect manually if necessary
-    if raw_response.status_code in [301, 302, 308]:
-        redirect_url = raw_response.headers["Location"]
-        logger.info(f"Redirecting to {redirect_url}")
-        raw_response = requests.post(redirect_url, headers=headers, json=json_payload)
+    with internal_api_client() as client:
+        raw_response = client.post("/api/chat?client=khoj", headers=headers, json=json_payload)
 
     # Stop if the chat API call was not successful
     if raw_response.status_code != 200:
@@ -2628,7 +2582,7 @@ def scheduled_chat(
     ):
         formatted_response = format_automation_response(scheduling_request, cleaned_query, ai_response, user)
 
-        if is_resend_enabled():
+        if is_user_email_enabled():
             send_task_email(user.get_short_name(), user.email, cleaned_query, formatted_response, subject, is_image)
         else:
             return formatted_response
@@ -2648,6 +2602,15 @@ async def create_automation(
     return job, crontime, query_to_run, subject
 
 
+def get_automation_timezone(timezone: Optional[str]) -> pytz.BaseTzInfo:
+    """Get timezone to schedule automation in. Fallback to UTC if timezone is unset or invalid."""
+    try:
+        return pytz.timezone(timezone)
+    except pytz.UnknownTimeZoneError:
+        logger.warning(f"Invalid timezone: {timezone}. Fallback to use UTC to schedule automation.")
+        return pytz.utc
+
+
 def schedule_automation(
     query_to_run: str,
     subject: str,
@@ -2664,17 +2627,7 @@ def schedule_automation(
         # Run automation at some random minute (to distribute request load) instead of running every X minutes
         crontime = " ".join([str(math.floor(random() * 60))] + crontime.split(" ")[1:])
 
-    # Convert timezone string to timezone object
-    try:
-        user_timezone = pytz.timezone(timezone)
-    except pytz.UnknownTimeZoneError:
-        logger.warning(
-            f"Invalid timezone: {sanitize_log_value(timezone)}. "
-            "Fallback to use UTC to schedule automation."
-        )
-        user_timezone = pytz.utc
-
-    trigger = CronTrigger.from_crontab(crontime, user_timezone)
+    trigger = CronTrigger.from_crontab(crontime, get_automation_timezone(timezone))
     trigger.jitter = 60
     # Generate id and metadata used by task scheduler and process locks for the task runs
     job_metadata = json.dumps(
@@ -2727,8 +2680,7 @@ async def aschedule_automation(
         # Run automation at some random minute (to distribute request load) instead of running every X minutes
         crontime = " ".join([str(math.floor(random() * 60))] + crontime.split(" ")[1:])
 
-    user_timezone = pytz.timezone(timezone)
-    trigger = CronTrigger.from_crontab(crontime, user_timezone)
+    trigger = CronTrigger.from_crontab(crontime, get_automation_timezone(timezone))
     trigger.jitter = 60
     # Generate id and metadata used by task scheduler and process locks for the task runs
     job_metadata = json.dumps(
@@ -3163,9 +3115,9 @@ def configure_content(
 
     try:
         # Initialize Image Search
-        if (search_type == state.SearchType.All.value or search_type == state.SearchType.Image.value) and files[
+        if (search_type == state.SearchType.All.value or search_type == state.SearchType.Image.value) and files.get(
             "image"
-        ]:
+        ):
             logger.info("🖼️ Setting up search for images")
             # Extract Entries, Generate Image Embeddings
             text_search.setup(
@@ -3178,7 +3130,9 @@ def configure_content(
         logger.error(f"🚨 Failed to setup images: {e}", exc_info=True)
         success = False
     try:
-        if (search_type == state.SearchType.All.value or search_type == state.SearchType.Docx.value) and files["docx"]:
+        if (search_type == state.SearchType.All.value or search_type == state.SearchType.Docx.value) and files.get(
+            "docx"
+        ):
             logger.info("📄 Setting up search for docx")
             text_search.setup(
                 DocxToEntries,

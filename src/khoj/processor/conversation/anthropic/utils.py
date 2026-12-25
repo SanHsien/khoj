@@ -25,7 +25,6 @@ from khoj.processor.conversation.utils import (
 )
 from khoj.utils.helpers import (
     ToolDefinition,
-    create_tool_definition,
     get_anthropic_async_client,
     get_anthropic_client,
     get_chat_usage_metrics,
@@ -38,15 +37,10 @@ logger = logging.getLogger(__name__)
 anthropic_clients: Dict[str, anthropic.Anthropic | anthropic.AnthropicVertex] = {}
 anthropic_async_clients: Dict[str, anthropic.AsyncAnthropic | anthropic.AsyncAnthropicVertex] = {}
 
-DEFAULT_MAX_TOKENS_ANTHROPIC = 8000
-MAX_REASONING_TOKENS_ANTHROPIC = 12000
-REASONING_MODELS = ["claude-3-7", "claude-sonnet-4", "claude-opus-4", "claude-haiku-4"]
-# Claude Opus 4.7+ and every Claude 5.x model: manual thinking budgets, non-default sampling
-# parameters and assistant prefill all return a 400. Thinking is adaptive; it counts toward max_tokens.
-ADAPTIVE_THINKING_MODEL_PATTERN = re.compile(r"claude-(?:opus-4-[78]|(?:opus|sonnet|haiku|fable|mythos)-5)")
-# Claude Opus 4.6 and Sonnet 4.6 also reject a final assistant prefill with a 400, though they still take
-# temperature and thinking budgets.
-PREFILL_REJECTED_MODEL_PATTERN = re.compile(r"claude-(?:opus|sonnet)-4-6")
+# Output tokens include thinking tokens
+DEFAULT_MAX_TOKENS_ANTHROPIC = 20000
+# Models that reject adaptive thinking and effort: Claude 3.x and Claude 4.0 to 4.5.
+LEGACY_THINKING_MODEL_PATTERN = re.compile(r"claude-(3|(opus|sonnet|haiku)-4(-[015])?(?![-.]?\d(?!\d))(?=$|[-@]))")
 
 
 @retry(
@@ -59,15 +53,13 @@ def anthropic_completion_with_backoff(
     messages: list[ChatMessage],
     system_prompt: str,
     model_name: str,
-    temperature: float = 0.4,
     api_key: str | None = None,
     api_base_url: str | None = None,
     model_kwargs: dict | None = None,
     max_tokens: int | None = None,
-    response_type: str = "text",
     response_schema: BaseModel | None = None,
     tools: List[ToolDefinition] = None,
-    deepthought: bool = False,
+    effort: str | None = None,
     tracer: dict = {},
 ) -> ResponseWithThought:
     client = anthropic_clients.get(api_key)
@@ -94,44 +86,18 @@ def anthropic_completion_with_backoff(
         last_tool["cache_control"] = {"type": "ephemeral"}
         model_kwargs["tool_choice"] = {"type": "auto"}
     elif response_schema:
-        tool = create_tool_definition(response_schema)
-        model_kwargs["tools"] = [
-            anthropic.types.ToolParam(name=tool.name, description=tool.description, input_schema=tool.schema)
-        ]
-    elif (
-        response_type == "json_object"
-        and not rejects_assistant_prefill(model_name)
-        and not (is_reasoning_model(model_name) and deepthought)
-    ):
-        # Prefill model response with '{' to make it output a valid JSON object. Not supported with extended thinking.
-        formatted_messages.append(anthropic.types.MessageParam(role="assistant", content="{"))
-        aggregated_response += "{"
+        model_kwargs["output_format"] = response_schema
 
     if system:
         model_kwargs["system"] = system
 
-    max_tokens = max_tokens or DEFAULT_MAX_TOKENS_ANTHROPIC
-    sampling_kwargs = {"temperature": temperature}
-    if is_adaptive_thinking_model(model_name):
-        sampling_kwargs = {}
-        max_tokens += MAX_REASONING_TOKENS_ANTHROPIC
-        if deepthought:
-            model_kwargs["thinking"] = {"type": "adaptive"}
-    elif deepthought and is_reasoning_model(model_name):
-        model_kwargs["thinking"] = {"type": "enabled", "budget_tokens": MAX_REASONING_TOKENS_ANTHROPIC}
-        model_kwargs["betas"] = ["context-management-2025-06-27"]
-        model_kwargs["context_management"] = {"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]}
-        max_tokens += MAX_REASONING_TOKENS_ANTHROPIC
-        # Temperature control not supported when using extended thinking
-        temperature = 1.0
-        sampling_kwargs = {"temperature": temperature}
+    model_kwargs.update(anthropic_thinking_kwargs(model_name, effort))
 
-    with client.beta.messages.stream(
+    with client.messages.stream(
         messages=formatted_messages,
         model=model_name,  # type: ignore
-        **sampling_kwargs,
         timeout=20,
-        max_tokens=max_tokens,
+        max_tokens=max_tokens or DEFAULT_MAX_TOKENS_ANTHROPIC,
         **(model_kwargs),
     ) as stream:
         for chunk in stream:
@@ -163,12 +129,6 @@ def anthropic_completion_with_backoff(
                 thoughts = thoughts or aggregated_response
             # Json dump tool calls into aggregated response
             aggregated_response = json.dumps(tool_calls)
-    # If response schema is used, return the first tool call's input
-    elif response_schema:
-        for item in final_message.content:
-            if item.type == "tool_use":
-                aggregated_response = json.dumps(item.input)
-                break
 
     # Calculate cost of chat
     input_tokens = final_message.usage.input_tokens
@@ -186,7 +146,6 @@ def anthropic_completion_with_backoff(
 
     # Save conversation trace
     tracer["chat_model"] = model_name
-    tracer["temperature"] = temperature
     if is_promptrace_enabled():
         commit_conversation_trace(messages, aggregated_response, tracer)
 
@@ -202,11 +161,10 @@ def anthropic_completion_with_backoff(
 async def anthropic_chat_completion_with_backoff(
     messages: list[ChatMessage],
     model_name: str | None,
-    temperature: float,
     api_key: str | None,
     api_base_url: str,
     system_prompt: str = "",
-    deepthought: bool = False,
+    effort: str | None = None,
     model_kwargs: dict | None = None,
     tracer: dict = {},
 ) -> AsyncGenerator[ResponseWithThought, None]:
@@ -216,19 +174,7 @@ async def anthropic_chat_completion_with_backoff(
         anthropic_async_clients[api_key] = client
 
     model_kwargs = model_kwargs or dict()
-    max_tokens = DEFAULT_MAX_TOKENS_ANTHROPIC
-    sampling_kwargs = {"temperature": temperature}
-    if is_adaptive_thinking_model(model_name):
-        sampling_kwargs = {}
-        max_tokens += MAX_REASONING_TOKENS_ANTHROPIC
-        if deepthought:
-            model_kwargs["thinking"] = {"type": "adaptive"}
-    elif deepthought and is_reasoning_model(model_name):
-        model_kwargs["thinking"] = {"type": "enabled", "budget_tokens": MAX_REASONING_TOKENS_ANTHROPIC}
-        max_tokens += MAX_REASONING_TOKENS_ANTHROPIC
-        # Temperature control not supported when using extended thinking
-        temperature = 1.0
-        sampling_kwargs = {"temperature": temperature}
+    model_kwargs.update(anthropic_thinking_kwargs(model_name, effort))
 
     formatted_messages, system = format_messages_for_anthropic(messages, system_prompt)
 
@@ -239,10 +185,9 @@ async def anthropic_chat_completion_with_backoff(
     async with client.messages.stream(
         messages=formatted_messages,
         model=model_name,  # type: ignore
-        **sampling_kwargs,
         system=system,
         timeout=20,
-        max_tokens=max_tokens,
+        max_tokens=DEFAULT_MAX_TOKENS_ANTHROPIC,
         **model_kwargs,
     ) as stream:
         async for chunk in stream:
@@ -297,7 +242,6 @@ async def anthropic_chat_completion_with_backoff(
 
     # Save conversation trace
     tracer["chat_model"] = model_name
-    tracer["temperature"] = temperature
     if is_promptrace_enabled():
         commit_conversation_trace(messages, aggregated_response, tracer)
 
@@ -308,14 +252,17 @@ def format_messages_for_anthropic(raw_messages: list[ChatMessage], system_prompt
     """
     # Extract system prompt
     system_prompt = system_prompt or ""
-    messages = deepcopy(raw_messages)
-    for message in messages:
+    # Collect non-system messages into a new list instead of removing during iteration,
+    # which would skip consecutive system messages
+    messages = []
+    for message in deepcopy(raw_messages):
         if message.role == "system":
             if isinstance(message.content, list):
                 system_prompt += "\n".join([part["text"] for part in message.content if part["type"] == "text"])
             else:
                 system_prompt += message.content
-            messages.remove(message)
+        else:
+            messages.append(message)
     if not is_none_or_empty(system_prompt):
         system = [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
     else:
@@ -407,21 +354,26 @@ def format_messages_for_anthropic(raw_messages: list[ChatMessage], system_prompt
                 last_block["cache_control"] = {"type": "ephemeral"}
 
     formatted_messages: List[anthropic.types.MessageParam] = [
-        anthropic.types.MessageParam(role=message.role, content=message.content) for message in messages
+        {"role": message.role, "content": message.content} for message in messages
     ]
 
     return formatted_messages, system
 
 
-def is_reasoning_model(model_name: str) -> bool:
-    return any(model_name.startswith(model) for model in REASONING_MODELS)
+def supports_adaptive_thinking(model_name: str) -> bool:
+    """Claude 4.6 and later accept adaptive thinking. Older models return a 400 for it."""
+    return not LEGACY_THINKING_MODEL_PATTERN.search(model_name)
 
 
-def is_adaptive_thinking_model(model_name: str | None) -> bool:
-    return bool(model_name) and ADAPTIVE_THINKING_MODEL_PATTERN.search(model_name) is not None
-
-
-def rejects_assistant_prefill(model_name: str | None) -> bool:
-    return is_adaptive_thinking_model(model_name) or (
-        bool(model_name) and PREFILL_REJECTED_MODEL_PATTERN.search(model_name) is not None
-    )
+def anthropic_thinking_kwargs(model_name: str, effort: str | None = None) -> dict:
+    """
+    Enable adaptive thinking with summarized thoughts. Set reasoning effort, if configured.
+    Send neither to older models, which reject both.
+    """
+    if not supports_adaptive_thinking(model_name):
+        return {}
+    kwargs: dict = {"thinking": {"type": "adaptive", "display": "summarized"}}
+    if effort:
+        # Anthropic has no 'none' effort level. Use its lowest level instead.
+        kwargs["output_config"] = {"effort": "low" if effort == "none" else effort}
+    return kwargs
