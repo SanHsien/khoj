@@ -19,13 +19,16 @@ jobs:
   test:
     name: product tests (${{ matrix.part }})
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
+          - part: agents
+            # Slow: most of these index the sample notes on the runner's CPU first, about 3.5 minutes each.
+            select: tests/test_agents.py
           - part: chat
-            select: tests/test_agents.py tests/test_chat_model_selection.py tests/test_chat_providers.py tests/test_conversation_export.py tests/test_conversation_utils.py tests/test_online_chat_actors.py tests/test_online_chat_director.py tests/test_research_limits.py
+            select: tests/test_chat_model_selection.py tests/test_chat_providers.py tests/test_conversation_export.py tests/test_conversation_utils.py tests/test_online_chat_actors.py tests/test_online_chat_director.py tests/test_research_limits.py
           - part: server
             select: tests/test_api_automation.py tests/test_auth.py tests/test_client.py tests/test_email.py tests/test_memories_api.py tests/test_memory_settings.py tests/test_multiple_users.py
           - part: rest
@@ -38,6 +41,8 @@ jobs:
       USE_EMBEDDED_DB: "true"
       KHOJ_TELEMETRY_DISABLE: "true"
       SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0"
+      # Not a key. Fixtures only need a value to store; tests that call a real model stay skipped without KHOJ_TEST_CHAT_PROVIDER.
+      GEMINI_API_KEY: "placeholder-not-a-key"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,7 +71,7 @@ jobs:
 
       # Name each test, print all stacks when one hangs and stop early, so a broken suite explains itself.
       - name: Run tests
-        timeout-minutes: 25
+        timeout-minutes: 75
         shell: bash
         run: |
           export PGSERVER_DATA_DIR="$RUNNER_TEMP/pg"
