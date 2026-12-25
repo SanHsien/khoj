@@ -70,4 +70,4 @@ jobs:
         shell: bash
         run: |
           export PGSERVER_DATA_DIR="$RUNNER_TEMP/pg"
-          .venv/Scripts/python -m pytest ${{ matrix.select }} -m "not chatquality" -v -ra --tb=short --durations=10 --maxfail=8 -o faulthandler_timeout=240
+          .venv/Scripts/python -m pytest ${{ matrix.select }} -m "not chatquality" -v -ra --tb=short --durations=10 --maxfail=2 -o faulthandler_timeout=240

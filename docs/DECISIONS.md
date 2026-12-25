@@ -776,3 +776,5 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 - `datasets`、`pandas`、`pyarrow` 不安裝。只有 `tests/evals` 用得到，一般安裝也沒有；裝了之後 `sentence-transformers` 啟動時會載入 `pyarrow`，在該環境會存取違規而崩潰。
 - 本機模式的 operator 編輯檔案測試在 Windows 略過。它用 `bash`、`sed`、`python3`，而產品固定在 Linux 容器內執行它。
 - Unix socket 與檔案權限位元的檢查在 Windows 略過，因為 Windows 沒有對應的功能。
+
+**照上游收掉的本線調整**：非串流模式（`stream=False`）不再送 `END_LLM_RESPONSE`、`END_RESPONSE`。本線先前保留它們，是因為上游當時的條件恆為真、實際上會送；Khoj 2.0 已把條件修好並明確列出要送的事件，所以改照上游，`tests/unit/test_failed_chat_stream.py` 的非串流案例同步更新。伺服器自己的讀取端 `read_chat_stream` 不使用這兩個事件。

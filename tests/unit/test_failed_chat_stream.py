@@ -102,8 +102,14 @@ async def test_provider_failure_finishes_chat_and_stops_monitor(
         assert len(monitor_tasks) == 1
         assert monitor_tasks[0].done()
         metadata = [json.loads(event) for event in events if event.startswith('{"type"')]
-        assert metadata[-1]["type"] == ChatEvent.END_RESPONSE.value
-        assert sum(event["type"] == ChatEvent.END_LLM_RESPONSE.value for event in metadata) == 1
+        event_types = [event["type"] for event in metadata]
+        if stream:
+            assert event_types[-1] == ChatEvent.END_RESPONSE.value
+            assert event_types.count(ChatEvent.END_LLM_RESPONSE.value) == 1
+        else:
+            # Since Khoj 2.0 the terminal events are only sent to streaming clients
+            assert ChatEvent.END_RESPONSE.value not in event_types
+            assert ChatEvent.END_LLM_RESPONSE.value not in event_types
         if failure == "success":
             assert chat_dependencies.await_count == 1
         else:
