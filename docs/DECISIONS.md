@@ -801,3 +801,9 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 維護者只使用 Windows（2026-12-22 決定不維護 macOS 與 Linux）。Linux 測試矩陣已移除，Windows 用最低版 Python 3.11 與最新版 3.14 各跑一次 `tools/dev_check.ps1`；中間版本不再逐一測。上面或下面仍提到 Ubuntu 的舊決定只供追溯。CodeQL、上游檢查與相依檢查留在 Linux runner，因為它們與平台無關。
 
 **重審條件**：要在 Linux 或 macOS 上實際使用時。
+
+## 2026-12-26：上游 issue #1566
+
+建議刪除桌面版三個視窗的 `nodeIntegration: true`。不先改：Electron 39 預設的 `contextIsolation` 已經擋住網頁取得 Node 權限，提案者也沒有實際執行過修改後的程式，仍在上游等分類。
+
+**重審條件**：上游合併，或有人證明目前可以取得 Node 權限。
