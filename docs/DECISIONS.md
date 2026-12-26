@@ -807,3 +807,13 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 建議刪除桌面版三個視窗的 `nodeIntegration: true`。不先改：Electron 39 預設的 `contextIsolation` 已經擋住網頁取得 Node 權限，提案者也沒有實際執行過修改後的程式，仍在上游等分類。
 
 **重審條件**：上游合併，或有人證明目前可以取得 Node 權限。
+
+## 2026-12-27：GitHub 不提醒 `bun.lock` 的漏洞，改用 `bun audit`
+
+Dependabot alerts 一直是 0，但 `bun audit` 在網頁介面的 `bun.lock` 列出 86 筆，包含會進到使用者瀏覽器的 `dompurify`、`markdown-it`、`mermaid`。
+
+**決定**：範圍內能升的全部升級（79 筆）；`katex`、`lodash-es`、`postcss` 用 `overrides` 換到修正版。網頁介面建置通過，10 個靜態頁全部產生；沒有在瀏覽器逐頁操作過。新增每週的 `Bun audit` workflow。
+
+**不處理的兩筆**：`minimatch`（GHSA-g3hv-75wg-m249、GHSA-c859-jr93-m5j4，中度）只被 eslint 與 nodemon 使用，樣式都是本 repo 自己寫的；bun 的覆寫不能只換其中一版，全部換掉會讓 eslint 8 壞掉。
+
+**重審條件**：eslint 升到 9 以上，或 GitHub 開始對 `bun.lock` 發警示。
