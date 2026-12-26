@@ -7,7 +7,7 @@
 `khoj-ai/khoj` 的 Windows-first 維護線：產品程式跟隨上游 `df727c9`（Khoj 2.0.0），加上 [`FORK.md`](FORK.md) 列的 overlay（Compose 硬化、日誌注入防護、寄信 autoescape 等），本線不發佈套件或映像。2026-10-29 查 `main`：Dependabot open alert 1 筆（low，`deepmerge`，文件站建置期依賴，無修補版）、code scanning 0；CI／CodeQL／Upstream check 最近一次 success（Dependency freshness、open PR 與 open alert 見下行 2026-11-07 更新）；issues 已停用，open issue 數「未查到」（查法：`gh api repos/SanHsien/khoj/dependabot/alerts?state=open`、`gh run list -R SanHsien/khoj -b main`）。
 2026-11-07 更新：Dependabot open PR 0 筆（#111–#116 已於 2026-11-03 全數合併）；Dependabot open alert 只剩 #367（`deepmerge`，low，無修補版，已延後）；Dependency freshness [run 42062536705](https://github.com/SanHsien/khoj/actions/runs/42062536705)（2026-11-05）success。`docker-compose-smoke.yml` [run 41187490343](https://github.com/SanHsien/khoj/actions/runs/41187490343) 已在 `4d9cf94495f8246656f5ad733d759a2c76f8c181` 成功驗證伺服器啟動、health 200 與管理員登入 200；上游修正仍是 adoption pending，需逐筆驗證對應路徑，不能由通用 smoke 推定已驗收。
 2026-11-08 更新：維護者已授權決策，Dependabot 告警 #367（`deepmerge`）決定以 `tolerable_risk` dismiss（無修補版且僅為文件站建置期依賴，見 `docs/DECISIONS.md` 2026-10-28 條目最終決定；待外部執行 patch 指令）；open Dependabot alert 0 筆（待 patch 落地），code scanning 0 筆。近期項目已全數清空。
-2026-12-26 更新：Dependabot open alert 13 筆（1 critical，`orjson`），目前都沒有可安全採用的修補版，理由與重新處理的條件見 `docs/DECISIONS.md` 同日條目。
+2026-12-26 更新：先前延後的 13 筆 Dependabot 告警已處理，見 `docs/DECISIONS.md` 同日條目。
 
 ## 近期：可以直接動手
 目前沒有。上游審查於 2026-12-25 完成（PR 審到 #1564、issue 審到 #1550，見 [`docs/DECISIONS.md`](docs/DECISIONS.md) 同日條目）；下次 `Upstream check` 失敗時再加回。
@@ -20,7 +20,6 @@
 | `pymupdf` 升 2.x | pymupdf 補齊 macOS x86_64 wheel，或維護者決定不再支援 Intel macOS | `pyproject.toml`、`uv.lock` 改版後 `uv lock --check` 通過；同一份含繁中的 PDF 用 `PyMuPDFLoader` 新舊版輸出相同；刪掉 `.github/dependency-deferrals.json` 的 `pymupdf` 條目 | Codex | [`docs/DECISIONS.md`](docs/DECISIONS.md) 2026-10-28 Dependabot #105–#108；`.github/dependency-deferrals.json` |
 | 支援 Python 3.13（magika 移到 ≥ 0.6） | 上游移植 magika，或維護者決定支援 Python 3.13 | `requires-python` 放寬到 `<3.14`；`src/khoj/utils/helpers.py:58,138`、`src/khoj/processor/content/github/github_to_entries.py:18,160` 改用新 API；CI 矩陣加 3.13，Docker smoke 綠 | Claude Opus | [`docs/DECISIONS.md`](docs/DECISIONS.md) 2026-10-28 上游審查（issue #1461）；`pyproject.toml:10`、`:47` |
 | 文件站依賴的三個已知例外：`deepmerge`、`picomatch` 的 `>=2.3.2` 覆寫、mermaid 內建舊 katex | `deepmerge` > 4.3.1 或 `@svgr/plugin-svgo` 不再依賴它；文件站建置壞掉或下次動 resolutions；mermaid 升級其 katex | `documentation/` 下 `yarn build` 綠；`grep -c deepmerge documentation/yarn.lock` 為 0 或版本 > 4.3.1；`picomatch` 覆寫改成 `^4` | Codex | [`docs/DECISIONS.md`](docs/DECISIONS.md) 2026-10-28 #367、2026-10-27 深掃「刻意不修」 |
-| 13 筆延後的 Dependabot 告警（`orjson`、`pillow`、`domutils`、`css-what`） | `orjson` 釋出 3.13.0 之後、或 `pillow` 釋出 13.0.0 之後的版本；`cheerio`／`css-select` 改用新的主版 | `uv lock --check` 通過、產品測試綠；文件站 `yarn build` 綠；對應告警關閉 | Claude | [`docs/DECISIONS.md`](docs/DECISIONS.md) 2026-12-26 |
 
 ## 刻意不做
 | 不做什麼 | 理由 | 什麼情況下重新考慮 |

@@ -787,3 +787,11 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 | #40（記錄外部文字） | `routers/auth.py` 缺少 `id_token` 的訊息 | 誤報：`provider` 已由 `get_oauth_client` 限定在設定過的供應商 |
 | #35–#37（明文記錄敏感資料） | `routers/auth.py` | 誤報：記錄的是供應商名稱、使用者 UUID 與錯誤代碼，沒有 token 或密碼 |
 | #38（不驗證憑證） | `internal_api_client` | 接受風險：伺服器只呼叫自己的綁定位址，憑證通常不是發給該位址。若改成連到其他主機，必須恢復驗證 |
+
+## 2026-12-26：`orjson` 警示修正，其餘不受影響者關閉
+
+`orjson` 三筆（GHSA-x24x-6cph-g679、GHSA-8w9h-qcf8-jg86、GHSA-xx49-6mph-j9xm）沒有修正版。`langsmith`、`langgraph-sdk` 等上游已改用 `meteorjson`——Trail of Bits 維護的修補版，PyPI 發布證明指向 `trailofbits/meteorjson`，承諾維護到 2027-05-31。
+
+- `langgraph-sdk` 0.4.17、`langsmith` 0.18.3 之後，鎖檔不再有 `orjson`（#458–#460）。
+- `pillow`（GHSA-rr9w-vmjp-9cg9）沒有修正版，只影響 `ImageMath` 的除法與取餘數；本 repo 沒有使用 `ImageMath`，以「不受影響」關閉警示。
+- 文件站的 `domutils`、`css-what`（#448–#450、#470–#475）：只在建置靜態網站時處理本 repo 自己的文件，沒有外部輸入，最壞情況是建置變慢。以「可容忍風險」關閉。什麼時候重看：文件站開始處理外部內容，或 Docusaurus 的相依升到 `domutils` 4.1 以上。
