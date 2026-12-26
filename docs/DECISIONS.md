@@ -778,3 +778,12 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 - Unix socket 與檔案權限位元的檢查在 Windows 略過，因為 Windows 沒有對應的功能。
 
 **照上游收掉的本線調整**：非串流模式（`stream=False`）不再送 `END_LLM_RESPONSE`、`END_RESPONSE`。本線先前保留它們，是因為上游當時的條件恆為真、實際上會送；Khoj 2.0 已把條件修好並明確列出要送的事件，所以改照上游，`tests/unit/test_failed_chat_stream.py` 的非串流案例同步更新。伺服器自己的讀取端 `read_chat_stream` 不使用這兩個事件。
+
+## 2026-12-26：CodeQL 告警 #35–#41
+
+| 告警 | 位置 | 處理 |
+| --- | --- | --- |
+| #39、#41（記錄外部文字） | `routers/auth.py` 登入失敗訊息、`routers/helpers.py` 時區 | **修正**：錯誤代碼與時區由請求帶入，可夾換行偽造日誌。改用 `!r` 跳脫後再記錄 |
+| #40（記錄外部文字） | `routers/auth.py` 缺少 `id_token` 的訊息 | 誤報：`provider` 已由 `get_oauth_client` 限定在設定過的供應商 |
+| #35–#37（明文記錄敏感資料） | `routers/auth.py` | 誤報：記錄的是供應商名稱、使用者 UUID 與錯誤代碼，沒有 token 或密碼 |
+| #38（不驗證憑證） | `internal_api_client` | 接受風險：伺服器只呼叫自己的綁定位址，憑證通常不是發給該位址。若改成連到其他主機，必須恢復驗證 |

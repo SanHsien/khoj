@@ -2607,7 +2607,7 @@ def get_automation_timezone(timezone: Optional[str]) -> pytz.BaseTzInfo:
     try:
         return pytz.timezone(timezone)
     except pytz.UnknownTimeZoneError:
-        logger.warning(f"Invalid timezone: {timezone}. Fallback to use UTC to schedule automation.")
+        logger.warning(f"Invalid timezone: {timezone!r}. Fallback to use UTC to schedule automation.")
         return pytz.utc
 
 

@@ -303,7 +303,7 @@ async def auth(request: Request, provider: str = GOOGLE_OAUTH_PROVIDER):
     try:
         token = await client.authorize_access_token(request)
     except OAuthError as e:
-        logger.warning(f"{provider} sign in failed: {e.error}")
+        logger.warning(f"{provider} sign in failed: {e.error!r}")
         return RedirectResponse(url="/login", status_code=HTTP_302_FOUND)
 
     if not token.get("userinfo"):
