@@ -15,6 +15,7 @@ WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 
 # Written by this fork, meant to run here. Everything else came from upstream.
 FORK_OWN = {
+    "bun-audit.yml",
     "ci.yml",
     "codeql.yml",
     "dependency-freshness.yml",
