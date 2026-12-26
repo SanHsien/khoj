@@ -795,3 +795,9 @@ elif event_type in (ChatEvent.REFERENCES, ChatEvent.METADATA, ChatEvent.END_LLM_
 - `langgraph-sdk` 0.4.17、`langsmith` 0.18.3 之後，鎖檔不再有 `orjson`（#458–#460）。
 - `pillow`（GHSA-rr9w-vmjp-9cg9）沒有修正版，只影響 `ImageMath` 的除法與取餘數；本 repo 沒有使用 `ImageMath`，以「不受影響」關閉警示。
 - 文件站的 `domutils`、`css-what`（#448–#450、#470–#475）：只在建置靜態網站時處理本 repo 自己的文件，沒有外部輸入，最壞情況是建置變慢。以「可容忍風險」關閉。什麼時候重看：文件站開始處理外部內容，或 Docusaurus 的相依升到 `domutils` 4.1 以上。
+
+## 2026-12-26：CI 只在 Windows 跑
+
+維護者只使用 Windows（2026-12-22 決定不維護 macOS 與 Linux）。Linux 測試矩陣已移除，Windows 用最低版 Python 3.11 與最新版 3.14 各跑一次 `tools/dev_check.ps1`；中間版本不再逐一測。上面或下面仍提到 Ubuntu 的舊決定只供追溯。CodeQL、上游檢查與相依檢查留在 Linux runner，因為它們與平台無關。
+
+**重審條件**：要在 Linux 或 macOS 上實際使用時。

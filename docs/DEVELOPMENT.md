@@ -99,7 +99,7 @@ Obsidian 外掛開發在 `src/interface/obsidian`：`yarn install` 後 `yarn dev
 3. `pytest tools/tests`（覆寫根目錄 `pytest.ini` 的 Django `addopts`）
 4. `python tools/check_links.py`
 
-CI 在 Ubuntu 跑 3.11–3.14，並加一個 Windows Python 3.14 job 跑同一套 gate。推 `main` 前先跑本機 gate。
+CI 只在 Windows 跑，用最低版 3.11 與最新版 3.14 各跑一次同一套 gate。推 `main` 前先跑本機 gate。
 
 上游 `test.yml` 仍聽 `master`，在完整 Khoj 依賴 + Postgres 上跑產品測試。本線日常不重跑那套。
 

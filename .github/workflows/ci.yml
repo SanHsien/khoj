@@ -15,14 +15,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: test (py${{ matrix.python-version }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  test-windows:
+    name: test (windows / py${{ matrix.python-version }})
+    runs-on: windows-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.14"]
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"
@@ -38,44 +38,6 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-
-      - name: Install test dependencies
-        run: python -m pip install -r requirements-dev.txt
-
-      - name: Install pinned product SDK (contract tests)
-        run: python tools/install_contract_deps.py
-
-      - name: Compile
-        run: python -m compileall -q tools
-
-      - name: Ruff (E9 + F)
-        run: python -m ruff check --select E9,F --target-version py311 tools
-
-      - name: Pytest
-        run: python -m pytest -c tools/pytest.ini tools/tests
-
-      - name: Check Markdown links
-        run: python tools/check_links.py
-
-  test-windows:
-    name: test (windows / py3.14)
-    runs-on: windows-latest
-    timeout-minutes: 20
-    env:
-      PYTHONUTF8: "1"
-      PYTHONIOENCODING: "utf-8"
-      # A missing google-genai fails tools/tests/test_google_genai_contract.py instead of skipping it
-      KHOJ_REQUIRE_GENAI_CONTRACT: "1"
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
 
       - name: Install test dependencies
         run: python -m pip install -r requirements-dev.txt

@@ -22,7 +22,7 @@
 | `AGENTS.md` | 本 fork 的 AI 維護單一真相源 |
 | `NOTICE.md` / `FORK.md` | 來源、授權與同步說明 |
 | `tools/dev_check.ps1` | Windows 本機一鍵 gate（維護工具；只依 `pyproject.toml` 釘版裝 `google-genai` 等四個套件供離線契約測試，不裝 torch／Django） |
-| `.github/workflows/ci.yml` | Ubuntu 3.11–3.14 + Windows Python 3.14：compile / ruff / 維護測試 / 連結檢查 |
+| `.github/workflows/ci.yml` | Windows Python 3.11 與 3.14：compile / ruff / 維護測試 / 連結檢查 |
 | `.github/workflows/docker-build-check.yml` | 手動或推到 `verify/*` 分支時建置兩個 Dockerfile 並在映像內匯入檢查 |
 | `.github/workflows/docker-compose-smoke.yml` | 手動或推到 `verify/*` 分支時，以 Compose 啟動 Postgres＋Khoj 伺服器，驗 `/api/health` 與管理員登入（已新增、尚未實跑） |
 | `.github/workflows/product-tests.yml` | 手動或推到 `verify/*` 分支時，在 Windows＋內嵌 Postgres 跑 Khoj 自己的測試（不含要模型金鑰的 `chatquality`） |

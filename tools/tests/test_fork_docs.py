@@ -132,12 +132,13 @@ def test_operator_overlay_avoids_eval_and_shell_flag() -> None:
     assert '["bash", "-c", command]' in computer
 
 
-def test_ci_covers_python_314() -> None:
+def test_ci_runs_only_on_windows_with_oldest_and_newest_python() -> None:
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert '"3.14"' in workflow
-    assert "windows / py3.14" in workflow
+    assert 'python-version: ["3.11", "3.14"]' in workflow
+    assert re.findall(r"runs-on: (\S+)", workflow) == ["windows-latest"]
     assert "tools/dev_check.ps1" in workflow or "tools\\dev_check.ps1" in workflow
-    assert "-c tools/pytest.ini" in workflow
+    gate = (ROOT / "tools" / "dev_check.ps1").read_text(encoding="utf-8")
+    assert "tools/pytest.ini" in gate or "tools\\pytest.ini" in gate
 
 
 def test_publish_workflows_are_gated_to_upstream() -> None:

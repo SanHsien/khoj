@@ -10,7 +10,7 @@
 `origin` 是 `SanHsien/khoj`（預設分支 `main`），`upstream` 是原作者 repo（預設分支 `master`）。
 保留上游作者、AGPL-3.0 與產品程式。本 fork 的維護差異記在 [`FORK.md`](FORK.md) 與 [`docs/DECISIONS.md`](docs/DECISIONS.md)。
 
-主要開發與完整驗收環境是 **Windows 11 + PowerShell**。上游 Ubuntu `test.yml` 補產品測試；本線 `ci.yml` 只驗維護骨架。
+主要開發與完整驗收環境是 **Windows 11 + PowerShell**。本線 `ci.yml` 只在 Windows 跑，只驗維護骨架；產品測試不在 CI 內。
 
 ## 硬性邊界
 
