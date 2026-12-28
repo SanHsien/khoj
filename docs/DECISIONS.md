@@ -829,3 +829,10 @@ Dependabot 只把範圍放寬到 `<3`，CI 全綠，但 2.x 把 `inputSchema`、
 **沒有驗證**：遠端 SSE 伺服器與 npm 套件形式的伺服器。
 
 **重審條件**：`mcp` 出 3.x。
+
+## 2026-12-29：上游 PR #1567、#1569 與 issue #1568
+
+- **#1568、#1569（快取的提示詞被重複計費）**：不用採用。本版的 `get_chat_completion_usage_token_counts`、`get_responses_usage_token_counts`、`get_usage_token_counts` 已經先扣掉快取數量，價格表的欄位也已經是 `cache_read`。
+- **#1567**：是 issue #1566 的實作（刪除桌面版三個視窗的 `nodeIntegration: true`），上游沒有合併就關閉了。維持 2026-12-26 的結論：不先改。
+
+**重審條件**：不變，見該條。
