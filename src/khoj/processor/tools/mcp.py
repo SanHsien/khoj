@@ -61,9 +61,9 @@ class MCPClient:
         if len(result.content) > 0 and isinstance(result.content[0], TextContent):
             return [item.text for item in result.content]
         elif len(result.content) > 0 and isinstance(result.content[0], AudioContent):
-            return [{"data": item.data, "format": item.mimeType} for item in result.content]
+            return [{"data": item.data, "format": item.mime_type} for item in result.content]
         elif len(result.content) > 0 and isinstance(result.content[0], ImageContent):
-            return [{"data": item.data, "format": item.mimeType} for item in result.content]
+            return [{"data": item.data, "format": item.mime_type} for item in result.content]
         return result.content
 
     async def _connect_to_sse_server(self):
@@ -89,7 +89,8 @@ class MCPClient:
         args = [self.path]
 
         # Determine if the server is a file path or npm package
-        if self.path.startswith("@") or "/" not in self.path:
+        is_script = self.path.endswith((".py", ".js"))
+        if self.path.startswith("@") or (not is_script and "/" not in self.path and "\\" not in self.path):
             # Assume it's an npm package
             is_javascript = True
             command = "npx"

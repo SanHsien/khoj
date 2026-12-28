@@ -394,7 +394,7 @@ async def apick_next_tool(
                     ToolDefinition(
                         name=qualified_tool_name,
                         description=mcp_tool.description,
-                        schema=mcp_tool.inputSchema,
+                        schema=mcp_tool.input_schema,
                     )
                 )
         except Exception as e:

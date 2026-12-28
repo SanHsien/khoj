@@ -817,3 +817,15 @@ Dependabot alerts 一直是 0，但 `bun audit` 在網頁介面的 `bun.lock` �
 **不處理的兩筆**：`minimatch`（GHSA-g3hv-75wg-m249、GHSA-c859-jr93-m5j4，中度）只被 eslint 與 nodemon 使用，樣式都是本 repo 自己寫的；bun 的覆寫不能只換其中一版，全部換掉會讓 eslint 8 壞掉。
 
 **重審條件**：eslint 升到 9 以上，或 GitHub 開始對 `bun.lock` 發警示。
+
+## 2026-12-28：MCP 用戶端改用 `mcp` 2.x
+
+Dependabot 只把範圍放寬到 `<3`，CI 全綠，但 2.x 把 `inputSchema`、`mimeType` 改名為 `input_schema`、`mime_type`，合併後列工具與回傳圖片、音訊都會失敗；原本沒有任何測試碰到這段程式。
+
+**決定**：程式改用新名稱，範圍改為 `>= 2.4.1, < 3`（兩個大版本的名稱不相容，不同時支援）。新增 `tests/test_mcp_client.py`，啟動真的本機 MCP 伺服器，列出並執行工具。
+
+**同時修正**：本機伺服器路徑用 Windows 反斜線時會被當成 npm 套件名稱，改以副檔名判斷。
+
+**沒有驗證**：遠端 SSE 伺服器與 npm 套件形式的伺服器。
+
+**重審條件**：`mcp` 出 3.x。
