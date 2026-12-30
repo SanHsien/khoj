@@ -842,3 +842,11 @@ Dependabot 只把範圍放寬到 `<3`，CI 全綠，但 2.x 把 `inputSchema`、
 維護者有其他 repo 因為推送時執行太多流程而被 GitHub 停用 Actions。本 repo 改為：只改維護紀錄的推送不跑 CI，只改文件的推送不跑 CodeQL。PR、排程與手動執行不變，所以必過檢查不受影響。維護紀錄的連結由推送前的本機檢查把關。
 
 **重審條件**：文件類修改弄壞檢查卻沒被發現時。
+
+## 2026-12-31：`pyarrow`、`minimatch` 升級，`html-minifier-terser` 不適用
+
+- **`pyarrow` 24.0.0 → 26.0.1（#488，重大，GHSA-9v8h-qqgm-4m35）**：內含的 Brotli 解壓縮程式會寫出界。只由開發用的 `datasets` 帶入，產品程式沒有使用。鎖檔用 `uv lock --upgrade-package pyarrow==26.0.1` 重解，只動這一個套件；Dependabot PR #153 會連帶改寫其他條目，以這次修改取代。CI 不安裝 `pyarrow`，所以另外用 `datasets` 5.2.0 實測 Parquet 寫入、讀回、轉換與篩選，內容一致。
+- **`minimatch` 11.0.12 → 11.0.25（#487，中，GHSA-p9q2-3w37-w9wr）**：Obsidian 外掛的開發工具。`resolutions` 釘住第一個修正版，`yarn build` 通過。
+- **`html-minifier-terser` 6.1.0／7.2.0（#479～#486，高 2、中 6）以 tolerable_risk 關閉**：這個套件沒有修正版。後繼套件 `html-minifier` 5.6.4 已修，但它只能用 `import` 載入，Docusaurus 與 `html-webpack-plugin` 用 `require`，實測建置失敗（`ERR_PACKAGE_PATH_NOT_EXPORTED`）。弱點的前提是壓縮別人提供的 HTML，或壓縮後再交給樣板引擎；文件站只壓縮本 repo 自己的文件，輸出是靜態檔，本線也不部署它。
+
+**重審條件**：Docusaurus 改用 `html-minifier`；或文件站開始收錄外部內容、由本線部署。
