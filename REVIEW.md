@@ -7,6 +7,12 @@
 - Primary environment: Windows 11、PowerShell、Python 3.14.7（本機 gate）；產品執行建議 Docker；from-source 需 Python 3.11–3.12
 - Status: 維護骨架可用。R-01～R-08、R-10 已在本線修。R-09（已閘門 workflow 的浮動 Action tag）與 R-11（產品 Python `<3.13`）接受。
 
+## 2026-12-31 Windows 依賴覆核
+
+- 文件站的兩筆 Dependabot 更新分別為 `c4d5dc911e`（`ws` 7.5.16 與 8.23.4）和 `93d3d7d841`（`js-yaml` 4.3.3）。已逐筆核對下載來源、檔案雜湊與合併後的鎖檔。
+- 桌面版在 [告警 #494](https://github.com/SanHsien/khoj/security/dependabot/494) 指出的鎖檔仍使用 4.3.2。`73496d6e72` 在既有的 `^4.3.2` 範圍內升至 4.3.3，沿用已驗證的檔案與完整性值，保留原本的選擇條件與 `argparse` 依賴。
+- 桌面版更新後，Windows 維護測試通過 186 項，有 1 項警告。12 份文件的相對連結均通過。這次未啟動產品伺服器或建置桌面安裝包。
+
 ## 結論
 
 這個 fork 適合作為 Windows 本機、給 Agent 維護的 Khoj 自託管線。產品行為跟隨 `khoj-ai/khoj` `ae229ca`，再加上本線 overlay：Compose 埠綁 `127.0.0.1`、關掉匿名模式與遙測、computer 服務走 `--profile operator`、UI-TARS 用 `ast.literal_eval`、operator 本機指令走 `bash -c`。

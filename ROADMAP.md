@@ -9,6 +9,8 @@
 2026-11-08 更新：維護者已授權決策，Dependabot 告警 #367（`deepmerge`）決定以 `tolerable_risk` dismiss（無修補版且僅為文件站建置期依賴，見 `docs/DECISIONS.md` 2026-10-28 條目最終決定；待外部執行 patch 指令）；open Dependabot alert 0 筆（待 patch 落地），code scanning 0 筆。近期項目已全數清空。
 2026-12-26 更新：先前延後的 13 筆 Dependabot 告警已處理，見 `docs/DECISIONS.md` 同日條目。
 
+2026-12-31，文件站已合併 [#154](https://github.com/SanHsien/khoj/pull/154) 與 [#155](https://github.com/SanHsien/khoj/pull/155)。桌面版使用另一份鎖檔，已在 `73496d6e72` 更新至 `js-yaml` 4.3.3，詳見[覆核紀錄](REVIEW.md)。
+
 ## 近期：可以直接動手
 目前沒有。上游審查於 2026-12-25 完成（PR 審到 #1564、issue 審到 #1550，見 [`docs/DECISIONS.md`](docs/DECISIONS.md) 同日條目）；下次 `Upstream check` 失敗時再加回。
 
