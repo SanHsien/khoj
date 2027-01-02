@@ -112,3 +112,8 @@ pwsh -NoProfile -File tools\dev_check.ps1
 2. 要開 operator：`docker compose --profile operator up -d` 並設 `KHOJ_OPERATOR_ENABLED=True`。
 3. 上游 PR #1409（SECRET_KEY 警告）、#1408（`ast.literal_eval`）若進 `master`，同步時對 overlay 做三方合併，不要盲目覆蓋本線硬化。
 4. 之後維護直接推 `origin/main`。回貢需當次對話明確同意。
+
+## 2027-01-02 Windows 相依套件覆核
+
+- `5c301db64c` 修補 [GHSA-2xrw-5p2q-h55j](https://github.com/advisories/GHSA-2xrw-5p2q-h55j)。比對 npm 發布的套件與 SHA-512，確認 `src/interface/web/bun.lock` 只有 `js-yaml` 從 4.3.2 改為 4.3.3。
+- 依鎖檔安裝後，由 ESLint 的相依路徑載入 4.3.3 並解析簡單 YAML。Windows 開發檢查通過，186 項測試通過，12 份文件連結有效。既有生圖函式產生 1 筆 ExperimentalWarning，未呼叫付費服務。
