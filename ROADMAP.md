@@ -11,6 +11,8 @@
 
 2026-12-31，文件站已合併 [#154](https://github.com/SanHsien/khoj/pull/154) 與 [#155](https://github.com/SanHsien/khoj/pull/155)。桌面版使用另一份鎖檔，已在 `73496d6e72` 更新至 `js-yaml` 4.3.3，詳見[覆核紀錄](REVIEW.md)。
 
+2027-01-02，網頁前端將 `js-yaml` 從 4.3.2 修補至 4.3.3，處理 [GHSA-2xrw-5p2q-h55j](https://github.com/advisories/GHSA-2xrw-5p2q-h55j)。僅更新 `src/interface/web/bun.lock` 中這一項套件，保留原本的相容範圍。
+
 ## 近期：可以直接動手
 目前沒有。上游審查於 2026-12-25 完成（PR 審到 #1564、issue 審到 #1550，見 [`docs/DECISIONS.md`](docs/DECISIONS.md) 同日條目）；下次 `Upstream check` 失敗時再加回。
 
